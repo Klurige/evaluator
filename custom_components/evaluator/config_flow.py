@@ -29,8 +29,10 @@ from .const import (
     CONF_EXPORT_PRICE_ATTRIBUTE,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
+    CONF_HOUSE_CONSUMPTION,
     CONF_MOVABLE_LOADS,
     CONF_PRICE_SENSOR,
+    CONF_SOLAR_PRODUCTION,
     DEFAULT_BATTERY_MIN_SOC,
     DEFAULT_EXPORT_PRICE_ATTRIBUTE,
     DEFAULT_NAME,
@@ -93,6 +95,8 @@ def build_schema(defaults: Mapping[str, Any]) -> vol.Schema:
                     CONF_EXPORT_PRICE_ATTRIBUTE, DEFAULT_EXPORT_PRICE_ATTRIBUTE
                 ),
             ): selector.TextSelector(),
+            _optional(CONF_HOUSE_CONSUMPTION, defaults): ENERGY_SENSOR,
+            _optional(CONF_SOLAR_PRODUCTION, defaults): ENERGY_SENSOR,
             _optional(CONF_BATTERY_CHARGE, defaults): ENERGY_SENSOR,
             _optional(CONF_BATTERY_DISCHARGE, defaults): ENERGY_SENSOR,
             _optional(CONF_BATTERY_SOC, defaults): BATTERY_SENSOR,
@@ -158,6 +162,8 @@ async def energy_dashboard_defaults(hass: HomeAssistant) -> dict[str, Any]:
             ):
                 if value and key not in defaults:
                     defaults[key] = value
+        elif kind == "solar":
+            defaults.setdefault(CONF_SOLAR_PRODUCTION, source.get("stat_energy_from"))
         elif kind == "battery":
             defaults.setdefault(CONF_BATTERY_CHARGE, source.get("stat_energy_to"))
             defaults.setdefault(CONF_BATTERY_DISCHARGE, source.get("stat_energy_from"))

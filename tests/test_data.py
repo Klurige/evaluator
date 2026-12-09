@@ -30,7 +30,7 @@ CONFIG = {
 def fake_statistics(missing: str | None = None):
     def statistics(hass, start, end, ids, period, units, types):
         out = {}
-        step = {"5minute": 300, "day": 86400}[period]
+        step = {"5minute": 300, "hour": 3600, "day": 86400}[period]
         for sid in ids:
             if sid == missing:
                 continue
@@ -40,9 +40,21 @@ def fake_statistics(missing: str | None = None):
                 if sid == "sensor.soc":
                     rows.append({"start": t, "mean": 50.0})
                 else:
-                    value = {"sensor.imp": 0.1, "sensor.heater": 0.05}.get(sid, 0.0)
+                    value = {
+                        "sensor.imp": 0.1,
+                        "sensor.heater": 0.05,
+                        "sensor.house": 0.09,
+                        "sensor.solar": 0.01,
+                    }.get(sid, 0.0)
                     if period == "day":
                         value = 10.0 if sid == "sensor.chg" else 9.0
+                    if period == "hour":
+                        # Odd hours charge 1 kWh, even hours get 0.8 back.
+                        hour = int(t // 3600)
+                        value = {
+                            "sensor.imp": 2.0 if hour % 2 else 0.2,
+                            "sensor.house": 1.0,
+                        }.get(sid, 0.0)
                     rows.append({"start": t, "change": value})
                 t += step
             out[sid] = rows
@@ -139,3 +151,30 @@ async def test_next_day_prices_from_rates(evaluator_hass: HomeAssistant) -> None
     assert facts["next_day_prices"] is True
     assert day.next_buy == [3.0] * len(day.next_buy)
     assert day.next_sell[0] == 2.0
+
+
+async def test_house_use_and_solar(evaluator_hass: HomeAssistant) -> None:
+    hass = evaluator_hass
+    config = {
+        **CONFIG,
+        "house_consumption": "sensor.house",
+        "solar_production": "sensor.solar",
+    }
+    with (
+        patch(
+            "custom_components.evaluator.data.statistics_during_period",
+            fake_statistics(),
+        ),
+        patch(
+            "custom_components.evaluator.data.history.state_changes_during_period",
+            fake_history,
+        ),
+    ):
+        day, facts = await async_build_day(hass, config, DAY)
+    # (0.09 - 0.01) per 5 minutes, three per slot.
+    assert day.house_net[0] == pytest.approx(0.24)
+    assert day.movable_max_delay == 12
+    # Grid to grid: 1 kWh in, 0.8 kWh out.
+    assert day.battery.round_trip_efficiency == pytest.approx(0.8)
+    # Grid 0.3 per slot against 0.24 used by the house.
+    assert facts["battery_losses_kwh"] == pytest.approx(0.06 * len(day.buy))

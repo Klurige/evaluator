@@ -9,6 +9,8 @@
           "grid_export": "Grid export energy",
           "price_sensor": "Price sensor",
           "export_price_attribute": "Export price attribute",
+          "house_consumption": "House consumption energy",
+          "solar_production": "Solar production energy",
           "battery_charge": "Battery charge energy",
           "battery_discharge": "Battery discharge energy",
           "battery_soc": "Battery state of charge",
@@ -26,7 +28,9 @@
           "battery_charge": "Total energy charged into the battery.",
           "battery_discharge": "Total energy discharged from the battery.",
           "battery_soc": "Battery level in percent.",
-          "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater. In the comparison without control they are spread evenly over the day; the best possible day may move them to any time."
+          "movable_loads": "Energy meters of loads that may run at another time, such as a water heater. In the comparison without control they are spread evenly over the day. The best possible day may run them earlier, or at most 3 hours later, than they actually ran.",
+          "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
+          "solar_production": "Total solar energy produced. Used together with house consumption."
         }
       }
     },
@@ -46,6 +50,8 @@
           "grid_export": "Grid export energy",
           "price_sensor": "Price sensor",
           "export_price_attribute": "Export price attribute",
+          "house_consumption": "House consumption energy",
+          "solar_production": "Solar production energy",
           "battery_charge": "Battery charge energy",
           "battery_discharge": "Battery discharge energy",
           "battery_soc": "Battery state of charge",
@@ -58,7 +64,9 @@
         "data_description": {
           "price_sensor": "Its state is the import price per kWh including all fees and taxes.",
           "export_price_attribute": "Attribute of the price sensor holding the export price. Leave empty to use the import price for export too.",
-          "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater."
+          "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater.",
+          "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
+          "solar_production": "Total solar energy produced. Used together with house consumption."
         }
       }
     },
@@ -70,6 +78,9 @@
     "sensor": {
       "score": {
         "name": "Utilisation score"
+      },
+      "missed_savings": {
+        "name": "Missed savings"
       }
     }
   },

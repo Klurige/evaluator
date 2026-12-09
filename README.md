@@ -6,8 +6,18 @@ to cheap hours. Every night at 00:10 it looks back at the day that just ended,
 when all prices, solar production and consumption are known, and works out how
 much better it could have been.
 
-The result is one sensor, **Utilisation score**, in percent. 100% means the day
-could not have been run any cheaper.
+The result is two sensors:
+
+* **Utilisation score**, in percent. 100% means the day could not have been
+  run any cheaper.
+* **Missed savings**, in your currency: how much cheaper the day could have
+  been. Unlike the percentage it can be added up, for example per month.
+
+Most of the savings come from the obvious daily cycle of charging in cheap
+hours and using the energy in expensive ones, which even a simple timer gets
+right. So a score around 80% is what simple control achieves, and the last
+points are the hard ones. On days with little to win, a few kronor move the
+percentage a lot; look at the missed savings then.
 
 ## How the score is calculated
 
@@ -34,8 +44,15 @@ Details:
   the export price. The recorded history of that sensor gives the real prices
   for every 15 minutes of the day.
 * **The battery** is limited by its capacity, minimum level and maximum charge
-  and discharge power. Its round-trip efficiency is measured from its charge and
-  discharge meters over the last 30 days.
+  and discharge power. Its round-trip efficiency is measured over the last 30
+  days.
+* **House consumption (recommended).** Battery meters usually count on the
+  battery side, so inverter losses and standby use look like house use, and
+  the comparison without a battery would pay for them. With a house
+  consumption sensor (and a solar sensor, if you have solar), all three costs
+  use the measured house use, and the battery's efficiency is measured from
+  the grid's side: what went in from the grid and solar against what came
+  back to the house. Without it, the battery's own meters are used.
 * **Energy in the battery at midnight has a value.** It is what that energy
   saves on the following day, found by running the same optimiser on that day's
   prices (from the price sensor's `rates` attribute). The value of the energy
@@ -44,12 +61,14 @@ Details:
   charging cheaply for an expensive next day counts as a saving.
 * **Movable loads** are optional energy meters, for example a water heater. In
   the baseline their daily energy is spread evenly over the day. In the optimum
-  they may use the same energy at any time, up to the highest power they have
-  recently drawn. Everything else counts as fixed consumption.
+  they use the same energy, up to the highest power they have recently drawn,
+  and may run earlier than they actually did, but at most 3 hours later: a
+  water heater can heat ahead, but not after the hot water was used.
+  Everything else counts as fixed consumption.
 * Differences under 0.5 (in your currency) are treated as noise. A day with
   almost nothing to win scores 100% unless money was lost.
 
-The sensor's attributes show the three costs, the possible, achieved and missed
+The score sensor's attributes show the three costs, the possible, achieved and missed
 savings, the battery values, the measured efficiency, and per movable load the
 actual and evenly-spread cost. If a day cannot be evaluated, for example
 because statistics are missing, the score is unknown and the `reason`

@@ -158,3 +158,69 @@ def test_energy_used_from_the_start_is_charged():
 )
 def test_compute_score(actual, baseline, optimal, expected):
     assert compute_score(actual, baseline, optimal) == pytest.approx(expected)
+
+
+def test_movable_load_may_not_run_much_later():
+    # The heater ran in the first (cheap) half; the dear half cannot help.
+    # Prices fall at the very end of the day, but too late to be used.
+    buy = [2.0] * 4 + [3.0] * 3 + [0.5]
+    heater = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    common = {
+        "battery": battery(0.0),
+        "buy": buy,
+        "sell": [p - 0.4 for p in buy],
+        "grid_import": [1.0 + h for h in heater],
+        "movable": {"heater": heater},
+        "movable_max": {"heater": 1.0},
+    }
+    free = evaluate(day(**common))
+    limited = evaluate(day(**common, movable_max_delay=2))
+    # Free: the heater moves to the last, cheapest slot.
+    # House: 4 x 2.0 + 3 x 3.0 + 0.5 = 17.5, heater 1 kWh at 0.5.
+    assert free.optimal_cost == pytest.approx(18.0)
+    # Limited to 2 slots later: it stays at 2.0, as it actually ran.
+    assert limited.optimal_cost == pytest.approx(limited.actual_cost)
+    assert limited.score == 100.0
+    assert free.score < 100.0
+
+
+def test_movable_load_may_run_earlier():
+    buy = [1.0] + [3.0] * 7
+    heater = [0.0] * 7 + [1.0]
+    result = evaluate(
+        day(
+            battery=battery(0.0),
+            buy=buy,
+            sell=[p - 0.4 for p in buy],
+            grid_import=[1.0 + h for h in heater],
+            movable={"heater": heater},
+            movable_max={"heater": 1.0},
+            movable_max_delay=2,
+        )
+    )
+    # Heating in the first slot instead of the last saves 2.0.
+    assert result.optimal_cost == pytest.approx(result.actual_cost - 2.0)
+
+
+def test_baseline_uses_measured_house_use():
+    # The battery meters count on the battery side: 1.0 kWh from the grid is
+    # counted as 0.95 charged, and 0.95 counted as discharged gives the house
+    # only 0.8. Those inverter losses look like house use.
+    grid = [2.0] * 4 + [0.075] * 4
+    charge = [0.95] * 4 + [0.0] * 4
+    discharge = [0.0] * 4 + [0.95] * 4
+    house = [1.0] * 4 + [0.875] * 4
+    without = evaluate(
+        day(grid_import=grid, battery_charge=charge, battery_discharge=discharge)
+    )
+    measured = evaluate(
+        day(
+            grid_import=grid,
+            battery_charge=charge,
+            battery_discharge=discharge,
+            house_net=house,
+        )
+    )
+    # The baseline no longer pays for the battery's losses.
+    assert measured.baseline_cost == pytest.approx(4 * 1.0 + 4 * 0.875 * 3.0)
+    assert measured.baseline_cost < without.baseline_cost

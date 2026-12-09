@@ -68,6 +68,10 @@ async def test_added_while_running_scores_yesterday_at_once(
     yesterday = dt_util.now().date() - timedelta(days=1)
     assert state.attributes["date"] == yesterday.isoformat()
     assert state.attributes["actual_cost"] == state.attributes["baseline_cost"]
+    missed = hass.states.get("sensor.evaluator_missed_savings")
+    assert missed.state == "0.0"
+    assert missed.attributes["unit_of_measurement"] == hass.config.currency
+    assert missed.attributes["date"] == yesterday.isoformat()
 
 
 async def test_at_boot_waits_before_scoring(

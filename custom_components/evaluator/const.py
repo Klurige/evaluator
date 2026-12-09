@@ -17,6 +17,8 @@ CONF_BATTERY_MAX_DISCHARGE: Final = "battery_max_discharge"
 CONF_PRICE_SENSOR: Final = "price_sensor"
 CONF_EXPORT_PRICE_ATTRIBUTE: Final = "export_price_attribute"
 CONF_MOVABLE_LOADS: Final = "movable_loads"
+CONF_HOUSE_CONSUMPTION: Final = "house_consumption"
+CONF_SOLAR_PRODUCTION: Final = "solar_production"
 
 DEFAULT_EXPORT_PRICE_ATTRIBUTE: Final = "credit"
 DEFAULT_BATTERY_MIN_SOC: Final = 5.0
@@ -33,6 +35,8 @@ CATCH_UP_DELAY: Final = 600  # seconds after start before a missed day is scored
 SLOT_MINUTES: Final = 15
 EFFICIENCY_DAYS: Final = 30
 MOVABLE_POWER_DAYS: Final = 9  # short-term statistics are kept about 10 days
+# A movable load may run at most this much later than it actually did.
+MOVABLE_MAX_DELAY_HOURS: Final = 3
 MIN_EFFICIENCY: Final = 0.6
 MAX_EFFICIENCY: Final = 1.0
 DEFAULT_EFFICIENCY: Final = 0.9

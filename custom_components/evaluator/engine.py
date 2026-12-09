@@ -69,6 +69,13 @@ class DayInput:
     # Prices of the following day, used to value energy left at midnight.
     next_buy: list[float] | None = None
     next_sell: list[float] | None = None
+    # How many slots later than it actually ran a movable load may run in the
+    # optimum. None: any time of the day.
+    movable_max_delay: int | None = None
+    # Measured house use minus solar production, including movable loads.
+    # When given, the battery's efficiency must be its grid-to-grid round trip,
+    # so all battery losses are modelled rather than hidden in the house use.
+    house_net: list[float] | None = None
 
 
 @dataclass
@@ -207,14 +214,21 @@ def _battery_dp(
 
 
 def _place_movable(
-    energy: float,
+    actual: list[float],
     max_per_slot: float,
+    max_delay: int | None,
     other_net: list[float],
     buy: list[float],
     sell: list[float],
 ) -> list[float]:
-    """Put a movable load's energy into the cheapest slots, given the other flows."""
-    slots = len(other_net)
+    """Put a movable load's energy into the cheapest allowed slots.
+
+    Energy the load actually used in slot u may run in any slot up to
+    u + max_delay: earlier is fine (heating ahead), much later is not (the
+    hot water was already needed). Energy is handled in order of its
+    deadline, each piece going to the cheapest open slot before it.
+    """
+    slots = len(actual)
     placed = [0.0] * slots
     net = list(other_net)
 
@@ -222,26 +236,48 @@ def _place_movable(
         # Using exported energy costs the lost export price, beyond that the buy price.
         return sell[t] if net[t] + 1e-9 < 0 else buy[t]
 
-    heap = [(marginal(t), t) for t in range(slots) if max_per_slot > 0]
-    heapq.heapify(heap)
-    remaining = energy
-    while remaining > 1e-9 and heap:
-        _, t = heapq.heappop(heap)
-        room = max_per_slot - placed[t]
-        if room <= 1e-9:
-            continue
-        chunk = min(MOVABLE_CHUNK_KWH, room, remaining)
-        if net[t] < 0:
-            chunk = min(chunk, -net[t]) if -net[t] > 1e-9 else chunk
-        placed[t] += chunk
-        net[t] += chunk
-        remaining -= chunk
-        if max_per_slot - placed[t] > 1e-9:
-            heapq.heappush(heap, (marginal(t), t))
-    if remaining > 1e-9:
-        # Not enough room: spread the rest evenly so energy is conserved.
+    chunks: list[tuple[int, float]] = []
+    for used_at, energy in enumerate(actual):
+        deadline = slots - 1
+        if max_delay is not None:
+            deadline = min(deadline, used_at + max_delay)
+        while energy > 1e-9:
+            chunk = min(MOVABLE_CHUNK_KWH, energy)
+            chunks.append((deadline, chunk))
+            energy -= chunk
+    chunks.sort()
+
+    heap: list[tuple[float, int]] = []
+    opened = 0
+    leftover = 0.0
+    for deadline, chunk in chunks:
+        while opened <= deadline:
+            heapq.heappush(heap, (marginal(opened), opened))
+            opened += 1
+        while chunk > 1e-9:
+            if not heap:
+                leftover += chunk
+                break
+            cost, t = heapq.heappop(heap)
+            room = max_per_slot - placed[t]
+            if room <= 1e-9:
+                continue
+            if marginal(t) > cost + 1e-12:
+                heapq.heappush(heap, (marginal(t), t))  # got dearer since queued
+                continue
+            amount = min(chunk, room)
+            if net[t] < -1e-9:
+                amount = min(amount, -net[t])
+            placed[t] += amount
+            net[t] += amount
+            chunk -= amount
+            if max_per_slot - placed[t] > 1e-9:
+                heapq.heappush(heap, (marginal(t), t))
+    if leftover > 1e-9:
+        # Not enough room: keep the rest where it actually ran.
+        total = sum(actual)
         for t in range(slots):
-            placed[t] += remaining / slots
+            placed[t] += leftover * actual[t] / total
     return placed
 
 
@@ -253,14 +289,20 @@ def evaluate(day: DayInput) -> DayResult:
         sum(values[t] for values in day.movable.values()) for t in range(slots)
     ]
     # House use that cannot be moved, as net grid energy without the battery.
-    fixed = [
-        day.grid_import[t]
-        - day.grid_export[t]
-        + day.battery_discharge[t]
-        - day.battery_charge[t]
-        - movable_total[t]
-        for t in range(slots)
-    ]
+    # House use that cannot be moved, net of solar. Preferably measured; else
+    # derived from the grid and battery meters, which then also holds any
+    # battery losses the battery meters do not see.
+    if day.house_net is not None:
+        fixed = [day.house_net[t] - movable_total[t] for t in range(slots)]
+    else:
+        fixed = [
+            day.grid_import[t]
+            - day.grid_export[t]
+            + day.battery_discharge[t]
+            - day.battery_charge[t]
+            - movable_total[t]
+            for t in range(slots)
+        ]
     house_load = [fixed[t] + movable_total[t] for t in range(slots)]
 
     # Value of the stored energy at the start (with this day's prices) and at
@@ -307,8 +349,9 @@ def evaluate(day: DayInput) -> DayResult:
                 for t in range(slots)
             ]
             placement[name] = _place_movable(
-                sum(values),
-                day.movable_max.get(name, max(values, default=0.0)),
+                values,
+                max(day.movable_max.get(name, 0.0), max(values, default=0.0)),
+                day.movable_max_delay,
                 others,
                 day.buy,
                 day.sell,

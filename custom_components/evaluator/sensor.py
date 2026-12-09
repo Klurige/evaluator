@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.const import PERCENTAGE
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
@@ -20,24 +24,27 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the score sensor."""
-    async_add_entities([EvaluatorScoreSensor(entry.runtime_data, entry.entry_id)])
+    async_add_entities(
+        [
+            EvaluatorScoreSensor(entry.runtime_data, entry.entry_id),
+            EvaluatorMissedSavingsSensor(
+                entry.runtime_data, entry.entry_id, hass.config.currency
+            ),
+        ]
+    )
 
 
-class EvaluatorScoreSensor(SensorEntity):
-    """How much of yesterday's possible savings was achieved."""
+class EvaluatorSensor(SensorEntity):
+    """Shows one value from the latest result."""
 
     _attr_has_entity_name = True
-    _attr_translation_key = "score"
     _attr_should_poll = False
-    _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_suggested_display_precision = 0
-    _attr_icon = "mdi:scale-balance"
+    _result_key: str
 
     def __init__(self, evaluator: Evaluator, entry_id: str) -> None:
         """Initialize."""
         self._evaluator = evaluator
-        self._attr_unique_id = f"{entry_id}_score"
+        self._attr_unique_id = f"{entry_id}_{self._result_key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry_id)},
             name="Evaluator",
@@ -54,14 +61,45 @@ class EvaluatorScoreSensor(SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """The score, or unknown if the last evaluation failed."""
+        """The value, or unknown if the last evaluation failed."""
         result = self._evaluator.result
         if not result or result.get("status") != "ok":
             return None
-        return result.get("score")
+        return result.get(self._result_key)
+
+
+class EvaluatorScoreSensor(EvaluatorSensor):
+    """How much of yesterday's possible savings was achieved."""
+
+    _result_key = "score"
+    _attr_translation_key = "score"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:scale-balance"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """The costs behind the score."""
         result = self._evaluator.result
         return dict(result) if result else None
+
+
+class EvaluatorMissedSavingsSensor(EvaluatorSensor):
+    """How much more yesterday could have saved."""
+
+    _result_key = "missed_savings"
+    _attr_translation_key = "missed_savings"
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, evaluator: Evaluator, entry_id: str, currency: str) -> None:
+        """Initialize."""
+        super().__init__(evaluator, entry_id)
+        self._attr_native_unit_of_measurement = currency
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Which day the value is for."""
+        result = self._evaluator.result
+        return {"date": result.get("date")} if result else None

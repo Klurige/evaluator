@@ -25,13 +25,16 @@ from .const import (
     CONF_EXPORT_PRICE_ATTRIBUTE,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
+    CONF_HOUSE_CONSUMPTION,
     CONF_MOVABLE_LOADS,
     CONF_PRICE_SENSOR,
+    CONF_SOLAR_PRODUCTION,
     DEFAULT_BATTERY_MIN_SOC,
     DEFAULT_EFFICIENCY,
     EFFICIENCY_DAYS,
     MAX_EFFICIENCY,
     MIN_EFFICIENCY,
+    MOVABLE_MAX_DELAY_HOURS,
     MOVABLE_POWER_DAYS,
     PRICE_RATES_ATTRIBUTE,
     PRICE_RATES_COST,
@@ -74,7 +77,11 @@ async def async_build_day(
     discharge = config.get(CONF_BATTERY_DISCHARGE)
     soc = config.get(CONF_BATTERY_SOC)
     movable_ids: list[str] = list(config.get(CONF_MOVABLE_LOADS) or [])
-    energy_ids = {i for i in (grid_import, grid_export, charge, discharge) if i}
+    house = config.get(CONF_HOUSE_CONSUMPTION)
+    solar = config.get(CONF_SOLAR_PRODUCTION) if house else None
+    energy_ids = {
+        i for i in (grid_import, grid_export, charge, discharge, house, solar) if i
+    }
     energy_ids.update(movable_ids)
 
     stats = await _statistics(hass, start, end, energy_ids, "5minute", {"change"})
@@ -99,6 +106,11 @@ async def async_build_day(
     charges = series(charge)
     discharges = series(discharge)
     movable = {entity_id: series(entity_id) for entity_id in movable_ids}
+    house_net = None
+    if house:
+        house_use = series(house, required=True)
+        solar_production = series(solar)
+        house_net = [u - p for u, p in zip(house_use, solar_production)]
 
     capacity = float(config.get(CONF_BATTERY_CAPACITY) or 0.0) if soc else 0.0
     min_kwh = (
@@ -114,7 +126,12 @@ async def async_build_day(
         stored_start = float(rows[0]["mean"]) / 100 * capacity
         stored_end = float(rows[-1]["mean"]) / 100 * capacity
 
-    efficiency = await _battery_efficiency(hass, charge, discharge, end)
+    if house:
+        efficiency = await _grid_round_trip_efficiency(
+            hass, grid_import, grid_export, house, solar, end
+        )
+    else:
+        efficiency = await _battery_efficiency(hass, charge, discharge, end)
     battery = Battery(
         capacity_kwh=capacity,
         min_kwh=min_kwh,
@@ -153,6 +170,10 @@ async def async_build_day(
         "grid_import_kwh": round(sum(imports), 2),
         "grid_export_kwh": round(sum(exports), 2),
     }
+    if house_net is not None:
+        metered = sum(imports) - sum(exports) + sum(discharges) - sum(charges)
+        facts["house_net_kwh"] = round(sum(house_net), 2)
+        facts["battery_losses_kwh"] = round(metered - sum(house_net), 2)
     return (
         DayInput(
             slot_hours=slot_hours,
@@ -167,6 +188,8 @@ async def async_build_day(
             battery=battery,
             movable=movable,
             movable_max=movable_max,
+            movable_max_delay=round(MOVABLE_MAX_DELAY_HOURS * 60 / SLOT_MINUTES),
+            house_net=house_net,
             next_buy=next_prices[0] if next_prices else None,
             next_sell=next_prices[1] if next_prices else None,
         ),
@@ -235,6 +258,51 @@ async def _battery_efficiency(
     if charged < 1.0:
         return DEFAULT_EFFICIENCY
     return min(MAX_EFFICIENCY, max(MIN_EFFICIENCY, discharged / charged))
+
+
+async def _grid_round_trip_efficiency(
+    hass: HomeAssistant,
+    grid_import: str,
+    grid_export: str | None,
+    house: str,
+    solar: str | None,
+    end: datetime,
+) -> float:
+    """Battery round trip seen from the grid, over the last days.
+
+    Per hour, whatever the grid and solar delivered beyond the house's use
+    went into the battery, and any shortfall came out of it. This includes
+    inverter losses and standby use that the battery's own meters miss.
+    """
+    ids = {i for i in (grid_import, grid_export, house, solar) if i}
+    rows = await _statistics(
+        hass, end - timedelta(days=EFFICIENCY_DAYS), end, ids, "hour", {"change"}
+    )
+
+    def hourly(statistic_id: str | None) -> dict[float, float]:
+        if not statistic_id:
+            return {}
+        return {
+            _row_start(r): float(r.get("change") or 0)
+            for r in rows.get(statistic_id, [])
+        }
+
+    imports, exports = hourly(grid_import), hourly(grid_export)
+    used, produced = hourly(house), hourly(solar)
+    into = out = 0.0
+    for hour, house_use in used.items():
+        if hour not in imports:
+            continue
+        battery = (
+            imports[hour] - exports.get(hour, 0.0) + produced.get(hour, 0.0) - house_use
+        )
+        if battery > 0:
+            into += battery
+        else:
+            out -= battery
+    if into < 1.0:
+        return DEFAULT_EFFICIENCY
+    return min(MAX_EFFICIENCY, max(MIN_EFFICIENCY, out / into))
 
 
 async def _movable_max(
