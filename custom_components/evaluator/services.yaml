@@ -1,0 +1,6 @@
+evaluate:
+  fields:
+    date:
+      required: false
+      selector:
+        date:

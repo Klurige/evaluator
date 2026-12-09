@@ -12,3 +12,4 @@ config/*
 !config/configuration.yaml
 token.txt
 dev_secrets.txt
+token.txt

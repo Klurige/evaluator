@@ -4,3 +4,38 @@ from typing import Final
 
 DOMAIN: Final = "evaluator"
 DEFAULT_NAME: Final = "Evaluator"
+
+CONF_GRID_IMPORT: Final = "grid_import"
+CONF_GRID_EXPORT: Final = "grid_export"
+CONF_BATTERY_CHARGE: Final = "battery_charge"
+CONF_BATTERY_DISCHARGE: Final = "battery_discharge"
+CONF_BATTERY_SOC: Final = "battery_soc"
+CONF_BATTERY_CAPACITY: Final = "battery_capacity"
+CONF_BATTERY_MIN_SOC: Final = "battery_min_soc"
+CONF_BATTERY_MAX_CHARGE: Final = "battery_max_charge"
+CONF_BATTERY_MAX_DISCHARGE: Final = "battery_max_discharge"
+CONF_PRICE_SENSOR: Final = "price_sensor"
+CONF_EXPORT_PRICE_ATTRIBUTE: Final = "export_price_attribute"
+CONF_MOVABLE_LOADS: Final = "movable_loads"
+
+DEFAULT_EXPORT_PRICE_ATTRIBUTE: Final = "credit"
+DEFAULT_BATTERY_MIN_SOC: Final = 5.0
+
+# The price sensor's attribute with the coming day's prices, as a list of
+# {"from": ISO time, "cost": import price, "credit": export price}.
+PRICE_RATES_ATTRIBUTE: Final = "rates"
+PRICE_RATES_FROM: Final = "from"
+PRICE_RATES_COST: Final = "cost"
+
+RUN_HOUR: Final = 0
+RUN_MINUTE: Final = 10
+SLOT_MINUTES: Final = 15
+EFFICIENCY_DAYS: Final = 30
+MOVABLE_POWER_DAYS: Final = 9  # short-term statistics are kept about 10 days
+MIN_EFFICIENCY: Final = 0.6
+MAX_EFFICIENCY: Final = 1.0
+DEFAULT_EFFICIENCY: Final = 0.9
+
+STORAGE_VERSION: Final = 1
+SERVICE_EVALUATE: Final = "evaluate"
+ATTR_DATE: Final = "date"

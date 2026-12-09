@@ -1,0 +1,160 @@
+"""Tests for the scoring engine."""
+
+import pytest
+
+from custom_components.evaluator.engine import (
+    Battery,
+    DayInput,
+    compute_score,
+    evaluate,
+)
+
+SLOTS = 8  # a short "day" of 8 one-hour slots keeps the tests readable
+CHEAP, DEAR = 1.0, 3.0
+BUY = [CHEAP] * 4 + [DEAR] * 4
+SELL = [p - 0.5 for p in BUY]
+
+
+def battery(capacity: float = 4.0) -> Battery:
+    return Battery(
+        capacity_kwh=capacity,
+        min_kwh=0.0,
+        max_charge_kw=1.0,
+        max_discharge_kw=1.0,
+        round_trip_efficiency=1.0,
+    )
+
+
+def day(**kwargs) -> DayInput:
+    values = {
+        "slot_hours": 1.0,
+        "grid_import": [1.0] * SLOTS,
+        "grid_export": [0.0] * SLOTS,
+        "battery_charge": [0.0] * SLOTS,
+        "battery_discharge": [0.0] * SLOTS,
+        "buy": BUY,
+        "sell": SELL,
+        "stored_start_kwh": 0.0,
+        "stored_end_kwh": 0.0,
+        "battery": battery(),
+    }
+    values.update(kwargs)
+    return DayInput(**values)
+
+
+def test_nothing_to_win_scores_100():
+    result = evaluate(day(battery=battery(0.0)))
+    assert result.actual_cost == pytest.approx(result.baseline_cost)
+    assert result.score == 100.0
+
+
+def test_unused_battery_scores_0():
+    result = evaluate(day())
+    # 1 kWh/h for 8 hours: 4 cheap + 4 dear = 16
+    assert result.actual_cost == pytest.approx(16.0)
+    assert result.baseline_cost == pytest.approx(16.0)
+    # Best: buy 2 kWh/h in the cheap hours, cover the dear hours from the battery.
+    assert result.optimal_cost == pytest.approx(8.0)
+    assert result.score == 0.0
+
+
+def test_perfect_battery_use_scores_100():
+    result = evaluate(
+        day(
+            grid_import=[2.0] * 4 + [0.0] * 4,
+            battery_charge=[1.0] * 4 + [0.0] * 4,
+            battery_discharge=[0.0] * 4 + [1.0] * 4,
+        )
+    )
+    assert result.actual_cost == pytest.approx(8.0)
+    assert result.score == 100.0
+
+
+def test_half_the_savings_scores_50():
+    result = evaluate(
+        day(
+            grid_import=[2.0] * 2 + [1.0] * 4 + [0.0] * 2,
+            battery_charge=[1.0] * 2 + [0.0] * 6,
+            battery_discharge=[0.0] * 6 + [1.0] * 2,
+        )
+    )
+    assert result.score == pytest.approx(50.0)
+
+
+def test_movable_load_baseline_is_flat():
+    heater = [0.0] * SLOTS
+    heater[0] = 4.0  # all heating in the first, cheap hour
+    result = evaluate(
+        day(
+            battery=battery(0.0),
+            grid_import=[1.0 + h for h in heater],
+            movable={"heater": heater},
+            movable_max={"heater": 4.0},
+        )
+    )
+    # Flat: 0.5 kWh/h at an average price of 2.0 -> 8; actual 4 at 1.0 -> 4.
+    assert result.movable_flat_cost["heater"] == pytest.approx(8.0)
+    assert result.movable_actual_cost["heater"] == pytest.approx(4.0)
+    assert result.score == 100.0
+
+
+def test_movable_load_at_dear_hours_scores_0():
+    heater = [0.0] * 4 + [1.0] * 4
+    result = evaluate(
+        day(
+            battery=battery(0.0),
+            grid_import=[1.0 + h for h in heater],
+            movable={"heater": heater},
+            movable_max={"heater": 1.0},
+        )
+    )
+    assert result.actual_cost > result.baseline_cost
+    assert result.score == 0.0
+
+
+def test_energy_left_for_a_dear_next_day_is_credited():
+    # Charge 4 kWh at the end of the day; the next day is dear all day.
+    result = evaluate(
+        day(
+            buy=[CHEAP] * SLOTS,
+            sell=[CHEAP - 0.5] * SLOTS,
+            grid_import=[1.0] * 4 + [2.0] * 4,
+            battery_charge=[0.0] * 4 + [1.0] * 4,
+            stored_end_kwh=4.0,
+            next_buy=[DEAR] * SLOTS,
+            next_sell=[DEAR - 0.5] * SLOTS,
+        )
+    )
+    assert result.end_value_actual > 0
+    assert result.actual_cost < result.baseline_cost
+    assert result.score == 100.0
+
+
+def test_energy_used_from_the_start_is_charged():
+    # Starting full and draining the battery is not free.
+    result = evaluate(
+        day(
+            buy=[DEAR] * SLOTS,
+            sell=[DEAR - 0.5] * SLOTS,
+            grid_import=[0.0] * 4 + [1.0] * 4,
+            battery_discharge=[1.0] * 4 + [0.0] * 4,
+            stored_start_kwh=4.0,
+        )
+    )
+    assert result.start_value > 0
+    assert result.actual_cost == pytest.approx(result.baseline_cost, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    ("actual", "baseline", "optimal", "expected"),
+    [
+        (10.0, 20.0, 10.0, 100.0),
+        (15.0, 20.0, 10.0, 50.0),
+        (25.0, 20.0, 10.0, 0.0),
+        (10.2, 10.3, 10.0, 100.0),  # within tolerance
+        (12.0, 10.1, 10.0, 0.0),  # nothing possible, but money lost
+        (9.0, 20.0, 10.0, 100.0),  # beat the model: clamped
+    ],
+)
+def test_compute_score(actual, baseline, optimal, expected):
+    assert compute_score(actual, baseline, optimal) == pytest.approx(expected)

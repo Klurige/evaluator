@@ -3,19 +3,85 @@
     "step": {
       "user": {
         "title": "Set up Evaluator",
+        "description": "Choose the sensors that describe your energy system. The suggestions come from the Energy dashboard. Leave the battery fields empty if you have no battery.",
         "data": {
-          "name": "Name"
+          "grid_import": "Grid import energy",
+          "grid_export": "Grid export energy",
+          "price_sensor": "Price sensor",
+          "export_price_attribute": "Export price attribute",
+          "battery_charge": "Battery charge energy",
+          "battery_discharge": "Battery discharge energy",
+          "battery_soc": "Battery state of charge",
+          "battery_capacity": "Battery capacity",
+          "battery_min_soc": "Battery minimum state of charge",
+          "battery_max_charge": "Battery maximum charge power",
+          "battery_max_discharge": "Battery maximum discharge power",
+          "movable_loads": "Movable loads"
+        },
+        "data_description": {
+          "grid_import": "Total energy imported from the grid.",
+          "grid_export": "Total energy exported to the grid.",
+          "price_sensor": "Its state is the import price per kWh including all fees and taxes.",
+          "export_price_attribute": "Attribute of the price sensor holding the export price. Leave empty to use the import price for export too.",
+          "battery_charge": "Total energy charged into the battery.",
+          "battery_discharge": "Total energy discharged from the battery.",
+          "battery_soc": "Battery level in percent.",
+          "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater. In the comparison without control they are spread evenly over the day; the best possible day may move them to any time."
         }
       }
     },
+    "error": {
+      "battery_incomplete": "Fill in all battery fields, or leave all of them empty."
+    },
     "abort": {
-      "already_configured": "An Evaluator with this name is already configured."
+      "already_configured": "Evaluator is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Evaluator settings",
+        "data": {
+          "grid_import": "Grid import energy",
+          "grid_export": "Grid export energy",
+          "price_sensor": "Price sensor",
+          "export_price_attribute": "Export price attribute",
+          "battery_charge": "Battery charge energy",
+          "battery_discharge": "Battery discharge energy",
+          "battery_soc": "Battery state of charge",
+          "battery_capacity": "Battery capacity",
+          "battery_min_soc": "Battery minimum state of charge",
+          "battery_max_charge": "Battery maximum charge power",
+          "battery_max_discharge": "Battery maximum discharge power",
+          "movable_loads": "Movable loads"
+        },
+        "data_description": {
+          "price_sensor": "Its state is the import price per kWh including all fees and taxes.",
+          "export_price_attribute": "Attribute of the price sensor holding the export price. Leave empty to use the import price for export too.",
+          "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater."
+        }
+      }
+    },
+    "error": {
+      "battery_incomplete": "Fill in all battery fields, or leave all of them empty."
     }
   },
   "entity": {
     "sensor": {
-      "status": {
-        "name": "Status"
+      "score": {
+        "name": "Utilisation score"
+      }
+    }
+  },
+  "services": {
+    "evaluate": {
+      "name": "Evaluate a day",
+      "description": "Score a day that has ended. Scoring yesterday also updates the sensor. Only the last nine days can be scored, while detailed statistics are kept.",
+      "fields": {
+        "date": {
+          "name": "Date",
+          "description": "The day to score. Default: yesterday."
+        }
       }
     }
   }

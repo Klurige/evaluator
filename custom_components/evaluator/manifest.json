@@ -1,15 +1,20 @@
 {
   "domain": "evaluator",
   "name": "Evaluator",
+  "after_dependencies": [
+    "energy"
+  ],
   "codeowners": [
     "@Klurige"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "recorder"
+  ],
   "documentation": "https://github.com/Klurige/evaluator",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/Klurige/evaluator/issues",
   "requirements": [],
-  "version": "0.0.1"
+  "version": "0.1.0"
 }

@@ -1,6 +1,59 @@
 # Evaluator
 
-A custom integration for [Home Assistant](https://www.home-assistant.io/).
+A [Home Assistant](https://www.home-assistant.io/) integration that scores how
+well your energy system was used yesterday: the battery, solar, and loads moved
+to cheap hours. Every night at 00:10 it looks back at the day that just ended,
+when all prices, solar production and consumption are known, and works out how
+much better it could have been.
+
+The result is one sensor, **Utilisation score**, in percent. 100% means the day
+could not have been run any cheaper.
+
+## How the score is calculated
+
+Three costs are worked out for the day, each as import cost minus export income:
+
+| Cost | Meaning |
+|---|---|
+| **Actual** | What the day really cost, from the grid meter. |
+| **Baseline** | The same day with no battery, and every movable load spread evenly over the 24 hours. |
+| **Optimal** | The cheapest possible day in hindsight: the battery and the movable loads scheduled perfectly against the real prices, solar and consumption. |
+
+```
+score = (baseline − actual) / (baseline − optimal)     clamped to 0–100 %
+```
+
+The score is the share of the possible savings that was actually achieved.
+Consumption that cannot be moved costs the same in all three, so it does not
+dilute the score.
+
+Details:
+
+* **Prices** come from a price sensor whose state is the import price per kWh
+  including all fees and taxes, and with an attribute (default `credit`) for
+  the export price. The recorded history of that sensor gives the real prices
+  for every 15 minutes of the day.
+* **The battery** is limited by its capacity, minimum level and maximum charge
+  and discharge power. Its round-trip efficiency is measured from its charge and
+  discharge meters over the last 30 days.
+* **Energy in the battery at midnight has a value.** It is what that energy
+  saves on the following day, found by running the same optimiser on that day's
+  prices (from the price sensor's `rates` attribute). The value of the energy
+  at the start of the day is charged and the value at the end is credited, for
+  both the actual and the optimal day. So draining the battery is not free, and
+  charging cheaply for an expensive next day counts as a saving.
+* **Movable loads** are optional energy meters, for example a water heater. In
+  the baseline their daily energy is spread evenly over the day. In the optimum
+  they may use the same energy at any time, up to the highest power they have
+  recently drawn. Everything else counts as fixed consumption.
+* Differences under 0.5 (in your currency) are treated as noise. A day with
+  almost nothing to win scores 100% unless money was lost.
+
+The sensor's attributes show the three costs, the possible, achieved and missed
+savings, the battery values, the measured efficiency, and per movable load the
+actual and evenly-spread cost. If a day cannot be evaluated, for example
+because statistics are missing, the score is unknown and the `reason`
+attribute says why.
 
 ## Installation via HACS
 
@@ -8,15 +61,31 @@ A custom integration for [Home Assistant](https://www.home-assistant.io/).
 2. Add `https://github.com/Klurige/evaluator` with type **Integration**.
 3. Search for **Evaluator** in HACS and download it.
 4. Restart Home Assistant.
-5. Go to **Settings → Devices & services → Add integration** and pick **Evaluator**.
+5. Go to **Settings → Devices & services → Add integration** and pick
+   **Evaluator**. The sensors from the Energy dashboard are suggested.
 
-## Manual installation
+## Evaluate a specific day
 
-Copy `custom_components/evaluator` into the `custom_components` folder of your
-Home Assistant configuration and restart.
+The action `evaluate` scores any day that has ended within the last nine days
+(the time Home Assistant keeps 5-minute statistics) and returns the result.
+Scoring yesterday also updates the sensor.
+
+```yaml
+action: evaluator.evaluate
+data:
+  date: "2026-12-08"
+response_variable: result
+```
+
+## Development
+
+```bash
+pip install -r requirements.test.txt
+pytest
+```
 
 ## Releasing
 
 Bump `version` in `custom_components/evaluator/manifest.json` and push to
-`master`. After validation passes, CI tags the commit and creates a GitHub
-release that HACS picks up.
+`master`. When validation and tests pass, CI tags the commit and creates a
+GitHub release that HACS picks up.
