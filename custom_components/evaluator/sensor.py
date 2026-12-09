@@ -23,13 +23,13 @@ async def async_setup_entry(
     entry: EvaluatorConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the score sensor."""
+    """Set up the sensors."""
+    currency = hass.config.currency
     async_add_entities(
         [
             EvaluatorScoreSensor(entry.runtime_data, entry.entry_id),
-            EvaluatorMissedSavingsSensor(
-                entry.runtime_data, entry.entry_id, hass.config.currency
-            ),
+            EvaluatorSavingsSensor(entry.runtime_data, entry.entry_id, currency),
+            EvaluatorMissedSavingsSensor(entry.runtime_data, entry.entry_id, currency),
         ]
     )
 
@@ -85,11 +85,9 @@ class EvaluatorScoreSensor(EvaluatorSensor):
         return dict(result) if result else None
 
 
-class EvaluatorMissedSavingsSensor(EvaluatorSensor):
-    """How much more yesterday could have saved."""
+class EvaluatorMoneySensor(EvaluatorSensor):
+    """An amount of money from yesterday's result."""
 
-    _result_key = "missed_savings"
-    _attr_translation_key = "missed_savings"
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_suggested_display_precision = 2
 
@@ -103,3 +101,20 @@ class EvaluatorMissedSavingsSensor(EvaluatorSensor):
         """Which day the value is for."""
         result = self._evaluator.result
         return {"date": result.get("date")} if result else None
+
+
+class EvaluatorSavingsSensor(EvaluatorMoneySensor):
+    """How much yesterday saved compared with no battery and no control.
+
+    Negative when the day cost more than doing nothing would have.
+    """
+
+    _result_key = "achieved_savings"
+    _attr_translation_key = "savings"
+
+
+class EvaluatorMissedSavingsSensor(EvaluatorMoneySensor):
+    """How much more yesterday could have saved."""
+
+    _result_key = "missed_savings"
+    _attr_translation_key = "missed_savings"

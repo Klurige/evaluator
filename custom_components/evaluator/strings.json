@@ -83,6 +83,9 @@
       "score": {
         "name": "Utilisation score"
       },
+      "savings": {
+        "name": "Savings"
+      },
       "missed_savings": {
         "name": "Missed savings"
       }

@@ -6,12 +6,15 @@ to cheap hours. Every night at 00:10 it looks back at the day that just ended,
 when all prices, solar production and consumption are known, and works out how
 much better it could have been.
 
-The result is two sensors:
+The result is three sensors:
 
 * **Utilisation score**, in percent. 100% means the day could not have been
   run any cheaper.
+* **Savings**, in your currency: how much cheaper the day was than the
+  same day with no battery and no control. Negative if it cost more.
 * **Missed savings**, in your currency: how much cheaper the day could have
-  been. Unlike the percentage it can be added up, for example per month.
+  been. Like savings, and unlike the percentage, it can be added up, for
+  example per month.
 
 Most of the savings come from the obvious daily cycle of charging in cheap
 hours and using the energy in expensive ones, which even a simple timer gets
