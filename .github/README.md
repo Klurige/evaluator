@@ -25,8 +25,10 @@ git config --local core.hooksPath .githooks
 On each commit, it checks that Black and pytest are available, runs
 `black --check .` and `pytest --maxfail=1 --disable-warnings -q`, then updates
 and stages the integration manifest version to one patch above the nearest
-reachable numeric release tag. Fetch tags first with `git fetch --tags` if
-they are missing from the clone.
+reachable numeric release tag. Before bumping, it fetches the release tags
+from the branch's remote; if that fails (for example offline), it warns and
+uses the tags already in the clone, and the pre-push hook still blocks a
+version that has been released.
 
 The tracked `.githooks/pre-push` hook checks pushes targeting `master`, matching
 the automatic release condition in `workflows/push.yml`. It validates the
@@ -55,5 +57,5 @@ in place. The workflow does not build or upload release artifacts.
 
 When the push workflow passes on `master`, it tags the commit with the
 manifest version and creates a GitHub release, which HACS offers as an update.
-After each release run, fetch the new tag (`git fetch --tags`) so the next
-commit's hook bumps from it.
+The pre-commit hook fetches the new tag before the next commit, so the next
+version follows on from it.
