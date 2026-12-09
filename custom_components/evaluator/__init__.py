@@ -13,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import (
     CALLBACK_TYPE,
+    CoreState,
     HomeAssistant,
     ServiceCall,
     ServiceResponse,
@@ -185,14 +186,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvaluatorConfigEntry) ->
         )
     )
 
-    @callback
-    def schedule_catch_up(_: HomeAssistant) -> None:
-        # Wait until the system has settled after starting before doing any work.
-        entry.async_on_unload(
-            async_call_later(hass, CATCH_UP_DELAY, evaluator.async_catch_up)
+    if hass.state is CoreState.running:
+        # Added or reloaded while Home Assistant was already running: no boot
+        # to wait for.
+        entry.async_create_background_task(
+            hass, evaluator.async_catch_up(), f"{DOMAIN} catch up"
         )
+    else:
 
-    entry.async_on_unload(async_at_started(hass, schedule_catch_up))
+        @callback
+        def schedule_catch_up(_: HomeAssistant) -> None:
+            # At boot, wait until the system has settled before doing any work.
+            entry.async_on_unload(
+                async_call_later(hass, CATCH_UP_DELAY, evaluator.async_catch_up)
+            )
+
+        entry.async_on_unload(async_at_started(hass, schedule_catch_up))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 

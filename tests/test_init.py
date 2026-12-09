@@ -8,7 +8,8 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
-from homeassistant.core import HomeAssistant
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from custom_components.evaluator.const import DOMAIN
@@ -37,7 +38,8 @@ def simple_day(*args, **kwargs):
     )
 
 
-async def setup(hass: HomeAssistant, catch_up: bool = True) -> MockConfigEntry:
+async def setup(hass: HomeAssistant, boot: bool = False) -> MockConfigEntry:
+    """Set up the integration, either at boot or while Home Assistant runs."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Evaluator",
@@ -45,21 +47,15 @@ async def setup(hass: HomeAssistant, catch_up: bool = True) -> MockConfigEntry:
         data={"grid_import": "sensor.imp", "price_sensor": "sensor.price"},
     )
     entry.add_to_hass(hass)
-    with patch(
-        "custom_components.evaluator.async_build_day", side_effect=simple_day
-    ) as build:
+    if boot:
+        hass.set_state(CoreState.not_running)
+    with patch("custom_components.evaluator.async_build_day", side_effect=simple_day):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
-        # Nothing is evaluated while the system is starting.
-        assert build.call_count == 0
-        if catch_up:
-            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))
-            await hass.async_block_till_done()
-            assert build.call_count == 1
+        await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
-async def test_setup_scores_yesterday_after_a_delay(
+async def test_added_while_running_scores_yesterday_at_once(
     evaluator_hass: HomeAssistant, freezer
 ) -> None:
     hass = evaluator_hass
@@ -74,17 +70,26 @@ async def test_setup_scores_yesterday_after_a_delay(
     assert state.attributes["actual_cost"] == state.attributes["baseline_cost"]
 
 
-async def test_no_work_before_the_delay(evaluator_hass: HomeAssistant, freezer) -> None:
+async def test_at_boot_waits_before_scoring(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
     hass = evaluator_hass
     freezer.move_to("2026-12-09T12:00:00+00:00")
-    await setup(hass, catch_up=False)
+    await setup(hass, boot=True)
     with patch(
         "custom_components.evaluator.async_build_day", side_effect=simple_day
     ) as build:
+        hass.set_state(CoreState.running)
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
         async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=9))
         await hass.async_block_till_done()
-    assert build.call_count == 0
-    assert hass.states.get("sensor.evaluator_utilisation_score").state == "unknown"
+        assert build.call_count == 0
+        assert hass.states.get("sensor.evaluator_utilisation_score").state == "unknown"
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))
+        await hass.async_block_till_done()
+        assert build.call_count == 1
+    assert hass.states.get("sensor.evaluator_utilisation_score").state == "100.0"
 
 
 async def test_evaluate_action_returns_result(
