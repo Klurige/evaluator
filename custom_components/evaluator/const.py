@@ -29,6 +29,7 @@ PRICE_RATES_COST: Final = "cost"
 
 RUN_HOUR: Final = 0
 RUN_MINUTE: Final = 10
+CATCH_UP_DELAY: Final = 600  # seconds after start before a missed day is scored
 SLOT_MINUTES: Final = 15
 EFFICIENCY_DAYS: Final = 30
 MOVABLE_POWER_DAYS: Final = 9  # short-term statistics are kept about 10 days

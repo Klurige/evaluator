@@ -3,7 +3,10 @@
 from datetime import timedelta
 from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
@@ -34,7 +37,7 @@ def simple_day(*args, **kwargs):
     )
 
 
-async def setup(hass: HomeAssistant) -> MockConfigEntry:
+async def setup(hass: HomeAssistant, catch_up: bool = True) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Evaluator",
@@ -42,15 +45,25 @@ async def setup(hass: HomeAssistant) -> MockConfigEntry:
         data={"grid_import": "sensor.imp", "price_sensor": "sensor.price"},
     )
     entry.add_to_hass(hass)
-    with patch("custom_components.evaluator.async_build_day", side_effect=simple_day):
+    with patch(
+        "custom_components.evaluator.async_build_day", side_effect=simple_day
+    ) as build:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
+        # Nothing is evaluated while the system is starting.
+        assert build.call_count == 0
+        if catch_up:
+            async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=11))
+            await hass.async_block_till_done()
+            assert build.call_count == 1
     return entry
 
 
-async def test_setup_scores_yesterday(evaluator_hass: HomeAssistant, freezer) -> None:
+async def test_setup_scores_yesterday_after_a_delay(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
     hass = evaluator_hass
-    # After the nightly run time, so setup catches up on yesterday.
+    # After the nightly run time, so a missed day is caught up on.
     freezer.move_to("2026-12-09T12:00:00+00:00")
     await setup(hass)
     state = hass.states.get("sensor.evaluator_utilisation_score")
@@ -61,8 +74,24 @@ async def test_setup_scores_yesterday(evaluator_hass: HomeAssistant, freezer) ->
     assert state.attributes["actual_cost"] == state.attributes["baseline_cost"]
 
 
-async def test_evaluate_action_returns_result(evaluator_hass: HomeAssistant) -> None:
+async def test_no_work_before_the_delay(evaluator_hass: HomeAssistant, freezer) -> None:
     hass = evaluator_hass
+    freezer.move_to("2026-12-09T12:00:00+00:00")
+    await setup(hass, catch_up=False)
+    with patch(
+        "custom_components.evaluator.async_build_day", side_effect=simple_day
+    ) as build:
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=9))
+        await hass.async_block_till_done()
+    assert build.call_count == 0
+    assert hass.states.get("sensor.evaluator_utilisation_score").state == "unknown"
+
+
+async def test_evaluate_action_returns_result(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
+    hass = evaluator_hass
+    freezer.move_to("2026-12-09T12:00:00+00:00")
     await setup(hass)
     day = dt_util.now().date() - timedelta(days=3)
     with patch("custom_components.evaluator.async_build_day", side_effect=simple_day):
@@ -80,8 +109,11 @@ async def test_evaluate_action_returns_result(evaluator_hass: HomeAssistant) -> 
     assert state.attributes["date"] != day.isoformat()
 
 
-async def test_missing_data_makes_score_unknown(evaluator_hass: HomeAssistant) -> None:
+async def test_missing_data_makes_score_unknown(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
     hass = evaluator_hass
+    freezer.move_to("2026-12-09T12:00:00+00:00")
     await setup(hass)
     with patch(
         "custom_components.evaluator.async_build_day",

@@ -25,6 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import heapq
 import math
+import time
 
 SOC_STEP_KWH = 0.1
 MOVABLE_CHUNK_KWH = 0.05
@@ -180,6 +181,8 @@ def _battery_dp(
     value = list(terminal)
     choice: list[list[int]] = [[0] * n_states for _ in range(slots)]
     for t in range(slots - 1, -1, -1):
+        # Let other threads (Home Assistant's event loop) run between slots.
+        time.sleep(0)
         b, s_price, base = buy[t], sell[t], net[t]
         new = [inf] * n_states
         pick = choice[t]
@@ -320,8 +323,9 @@ def evaluate(day: DayInput) -> DayResult:
             day.stored_start_kwh,
             terminal,
         )
-        if cost < best_cost:
-            best_cost, best_flows = cost, battery_flows
+        if cost >= best_cost - 1e-6:
+            break  # moving the loads again no longer helps
+        best_cost, best_flows = cost, battery_flows
     optimal = best_cost + start_value
 
     stored = day.stored_start_kwh

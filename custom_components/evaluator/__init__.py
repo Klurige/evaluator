@@ -21,7 +21,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 import homeassistant.helpers.config_validation as cv
-from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
@@ -29,6 +29,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_DATE,
+    CATCH_UP_DELAY,
     DOMAIN,
     RUN_HOUR,
     RUN_MINUTE,
@@ -183,7 +184,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: EvaluatorConfigEntry) ->
             second=0,
         )
     )
-    entry.async_on_unload(async_at_started(hass, evaluator.async_catch_up))
+
+    @callback
+    def schedule_catch_up(_: HomeAssistant) -> None:
+        # Wait until the system has settled after starting before doing any work.
+        entry.async_on_unload(
+            async_call_later(hass, CATCH_UP_DELAY, evaluator.async_catch_up)
+        )
+
+    entry.async_on_unload(async_at_started(hass, schedule_catch_up))
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
