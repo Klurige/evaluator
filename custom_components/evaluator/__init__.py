@@ -98,6 +98,7 @@ class Evaluator:
             "battery_start_value": round(outcome.start_value, 2),
             "battery_end_value": round(outcome.end_value_actual, 2),
             "optimal_battery_end_kwh": round(outcome.optimal_end_kwh, 2),
+            "battery_wear_cost": round(outcome.battery_wear_actual, 2),
             "movable_loads": {
                 entity_id: {
                     "actual_cost": round(outcome.movable_actual_cost[entity_id], 2),

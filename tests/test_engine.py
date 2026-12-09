@@ -224,3 +224,51 @@ def test_baseline_uses_measured_house_use():
     # The baseline no longer pays for the battery's losses.
     assert measured.baseline_cost == pytest.approx(4 * 1.0 + 4 * 0.875 * 3.0)
     assert measured.baseline_cost < without.baseline_cost
+
+
+def test_wear_cost_stops_cycling_for_small_margins():
+    # Cheap 1.0, dear 1.2: lossless cycling saves 0.2 per kWh.
+    buy = [1.0] * 4 + [1.2] * 4
+    common = {"buy": buy, "sell": [p - 0.5 for p in buy]}
+    free = evaluate(day(**common))
+    worn = evaluate(
+        day(
+            **common,
+            battery=Battery(
+                capacity_kwh=4.0,
+                min_kwh=0.0,
+                max_charge_kw=1.0,
+                max_discharge_kw=1.0,
+                round_trip_efficiency=1.0,
+                wear_cost=0.3,
+            ),
+        )
+    )
+    # Without wear, cycling 4 kWh is worth 0.8; with wear 0.3 > 0.2 it is not.
+    assert free.optimal_cost == pytest.approx(free.baseline_cost - 0.8)
+    assert worn.optimal_cost == pytest.approx(worn.baseline_cost)
+    assert worn.score == 100.0
+
+
+def test_wear_cost_is_charged_to_the_actual_day():
+    wear = Battery(
+        capacity_kwh=4.0,
+        min_kwh=0.0,
+        max_charge_kw=1.0,
+        max_discharge_kw=1.0,
+        round_trip_efficiency=1.0,
+        wear_cost=0.5,
+    )
+    result = evaluate(
+        day(
+            battery=wear,
+            grid_import=[2.0] * 4 + [0.0] * 4,
+            battery_charge=[1.0] * 4 + [0.0] * 4,
+            battery_discharge=[0.0] * 4 + [1.0] * 4,
+        )
+    )
+    # Grid 8.0 plus 4 kWh of wear at 0.5.
+    assert result.battery_wear_actual == pytest.approx(2.0)
+    assert result.actual_cost == pytest.approx(10.0)
+    # Still the best possible day: the 2.0 spread covers the wear.
+    assert result.score == 100.0

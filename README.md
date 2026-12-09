@@ -46,6 +46,13 @@ Details:
 * **The battery** is limited by its capacity, minimum level and maximum charge
   and discharge power. Its round-trip efficiency is measured over the last 30
   days.
+* **Battery wear (optional).** A cost per kWh taken out of the battery,
+  charged to both the actual and the optimal day (the baseline has no
+  battery). The optimum then only cycles the battery when the price
+  difference covers both the losses and the wear, and the actual day pays for
+  every cycle it made. A rough figure is the battery's price divided by the
+  energy it delivers over its life. Since a battery also ages when unused, the
+  wear caused by cycling is usually lower than that. 0 means wear is free.
 * **House consumption (recommended).** Battery meters usually count on the
   battery side, so inverter losses and standby use look like house use, and
   the comparison without a battery would pay for them. With a house
@@ -69,7 +76,8 @@ Details:
   almost nothing to win scores 100% unless money was lost.
 
 The score sensor's attributes show the three costs, the possible, achieved and missed
-savings, the battery values, the measured efficiency, and per movable load the
+savings, the battery values, the measured efficiency, the battery wear cost,
+and per movable load the
 actual and evenly-spread cost. If a day cannot be evaluated, for example
 because statistics are missing, the score is unknown and the `reason`
 attribute says why.

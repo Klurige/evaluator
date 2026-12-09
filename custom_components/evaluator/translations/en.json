@@ -18,6 +18,7 @@
           "battery_min_soc": "Battery minimum state of charge",
           "battery_max_charge": "Battery maximum charge power",
           "battery_max_discharge": "Battery maximum discharge power",
+          "battery_wear_cost": "Battery wear cost",
           "movable_loads": "Movable loads"
         },
         "data_description": {
@@ -30,7 +31,8 @@
           "battery_soc": "Battery level in percent.",
           "movable_loads": "Energy meters of loads that may run at another time, such as a water heater. In the comparison without control they are spread evenly over the day. The best possible day may run them earlier, or at most 3 hours later, than they actually ran.",
           "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
-          "solar_production": "Total solar energy produced. Used together with house consumption."
+          "solar_production": "Total solar energy produced. Used together with house consumption.",
+          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free."
         }
       }
     },
@@ -59,6 +61,7 @@
           "battery_min_soc": "Battery minimum state of charge",
           "battery_max_charge": "Battery maximum charge power",
           "battery_max_discharge": "Battery maximum discharge power",
+          "battery_wear_cost": "Battery wear cost",
           "movable_loads": "Movable loads"
         },
         "data_description": {
@@ -66,7 +69,8 @@
           "export_price_attribute": "Attribute of the price sensor holding the export price. Leave empty to use the import price for export too.",
           "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater.",
           "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
-          "solar_production": "Total solar energy produced. Used together with house consumption."
+          "solar_production": "Total solar energy produced. Used together with house consumption.",
+          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free."
         }
       }
     },

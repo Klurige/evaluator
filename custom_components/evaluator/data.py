@@ -22,6 +22,7 @@ from .const import (
     CONF_BATTERY_MAX_DISCHARGE,
     CONF_BATTERY_MIN_SOC,
     CONF_BATTERY_SOC,
+    CONF_BATTERY_WEAR_COST,
     CONF_EXPORT_PRICE_ATTRIBUTE,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -138,6 +139,7 @@ async def async_build_day(
         max_charge_kw=float(config.get(CONF_BATTERY_MAX_CHARGE) or 0.0),
         max_discharge_kw=float(config.get(CONF_BATTERY_MAX_DISCHARGE) or 0.0),
         round_trip_efficiency=efficiency,
+        wear_cost=float(config.get(CONF_BATTERY_WEAR_COST) or 0.0),
     )
 
     price_sensor = config[CONF_PRICE_SENSOR]

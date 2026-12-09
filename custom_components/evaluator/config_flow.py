@@ -26,6 +26,7 @@ from .const import (
     CONF_BATTERY_MAX_DISCHARGE,
     CONF_BATTERY_MIN_SOC,
     CONF_BATTERY_SOC,
+    CONF_BATTERY_WEAR_COST,
     CONF_EXPORT_PRICE_ATTRIBUTE,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
@@ -77,7 +78,7 @@ def _optional(key: str, defaults: Mapping[str, Any]) -> vol.Optional:
     return vol.Optional(key)
 
 
-def build_schema(defaults: Mapping[str, Any]) -> vol.Schema:
+def build_schema(defaults: Mapping[str, Any], currency: str) -> vol.Schema:
     """Settings form, pre-filled from defaults."""
     return vol.Schema(
         {
@@ -107,6 +108,10 @@ def build_schema(defaults: Mapping[str, Any]) -> vol.Schema:
             ): _number("%", 100, 1),
             _optional(CONF_BATTERY_MAX_CHARGE, defaults): _number("kW", 1000),
             _optional(CONF_BATTERY_MAX_DISCHARGE, defaults): _number("kW", 1000),
+            vol.Optional(
+                CONF_BATTERY_WEAR_COST,
+                default=defaults.get(CONF_BATTERY_WEAR_COST, 0.0),
+            ): _number(f"{currency}/kWh", 100, 0.01),
             vol.Optional(
                 CONF_MOVABLE_LOADS, default=list(defaults.get(CONF_MOVABLE_LOADS, []))
             ): MOVABLE_SENSORS,
@@ -194,7 +199,9 @@ class EvaluatorConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=DEFAULT_NAME, data=user_input)
         defaults = user_input or await energy_dashboard_defaults(self.hass)
         return self.async_show_form(
-            step_id="user", data_schema=build_schema(defaults), errors=errors
+            step_id="user",
+            data_schema=build_schema(defaults, self.hass.config.currency),
+            errors=errors,
         )
 
 
@@ -214,5 +221,7 @@ class EvaluatorOptionsFlow(OptionsFlow):
             self.config_entry.options or self.config_entry.data
         )
         return self.async_show_form(
-            step_id="init", data_schema=build_schema(defaults), errors=errors
+            step_id="init",
+            data_schema=build_schema(defaults, self.hass.config.currency),
+            errors=errors,
         )

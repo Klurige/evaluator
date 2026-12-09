@@ -42,6 +42,9 @@ class Battery:
     max_charge_kw: float
     max_discharge_kw: float
     round_trip_efficiency: float
+    # Wear per kWh taken out of the battery, in currency. Makes a cycle worth
+    # doing only when the price difference covers the wear as well.
+    wear_cost: float = 0.0
 
     @property
     def eta(self) -> float:
@@ -92,6 +95,7 @@ class DayResult:
     optimal_end_kwh: float
     movable_actual_cost: dict[str, float]
     movable_flat_cost: dict[str, float]
+    battery_wear_actual: float = 0.0
 
     @property
     def possible_savings(self) -> float:
@@ -183,6 +187,10 @@ def _battery_dp(
         d: (d * SOC_STEP_KWH / eta if d > 0 else d * SOC_STEP_KWH * eta)
         for d in range(-down, up + 1)
     }
+    wear = {
+        d: (-d * SOC_STEP_KWH * battery.wear_cost if d < 0 else 0.0)
+        for d in range(-down, up + 1)
+    }
     slots = len(net)
     inf = float("inf")
     value = list(terminal)
@@ -197,7 +205,7 @@ def _battery_dp(
             best, best_d = inf, 0
             for d in range(max(-down, -s), min(up, n_states - 1 - s) + 1):
                 n = base + flow[d]
-                c = (b * n if n > 0 else s_price * n) + value[s + d]
+                c = (b * n if n > 0 else s_price * n) + wear[d] + value[s + d]
                 if c < best:
                     best, best_d = c, d
             new[s] = best
@@ -328,7 +336,13 @@ def evaluate(day: DayInput) -> DayResult:
 
     actual_net = [day.grid_import[t] - day.grid_export[t] for t in range(slots)]
     end_value_actual = end_value(day.stored_end_kwh)
-    actual = grid_cost(actual_net, day.buy, day.sell) + start_value - end_value_actual
+    wear_actual = sum(day.battery_discharge) * bat.wear_cost
+    actual = (
+        grid_cost(actual_net, day.buy, day.sell)
+        + wear_actual
+        + start_value
+        - end_value_actual
+    )
 
     flat = {name: [sum(values) / slots] * slots for name, values in day.movable.items()}
     baseline_net = [fixed[t] + sum(v[t] for v in flat.values()) for t in range(slots)]
@@ -389,6 +403,7 @@ def evaluate(day: DayInput) -> DayResult:
             n: grid_cost(v, day.buy, day.buy) for n, v in day.movable.items()
         },
         movable_flat_cost={n: grid_cost(v, day.buy, day.buy) for n, v in flat.items()},
+        battery_wear_actual=wear_actual,
     )
 
 
