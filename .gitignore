@@ -1,0 +1,14 @@
+__pycache__
+.pytest*
+*.egg-info
+.coverage
+coverage.xml
+.ruff_cache
+.idea/
+.vscode
+venv
+.venv/
+config/*
+!config/configuration.yaml
+token.txt
+dev_secrets.txt
