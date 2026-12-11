@@ -83,6 +83,9 @@
       "score": {
         "name": "Utilisation score"
       },
+      "month_score": {
+        "name": "Month score"
+      },
       "savings": {
         "name": "Savings"
       },
@@ -94,7 +97,7 @@
   "services": {
     "evaluate": {
       "name": "Evaluate a day",
-      "description": "Score a day that has ended. Scoring yesterday also updates the sensor. Only the last nine days can be scored, while detailed statistics are kept.",
+      "description": "Score a day that has ended and keep it for the month score. Scoring yesterday also updates the daily sensors. Only the last nine days can be scored, while detailed statistics are kept.",
       "fields": {
         "date": {
           "name": "Date",

@@ -6,10 +6,15 @@ to cheap hours. Every night at 00:10 it looks back at the day that just ended,
 when all prices, solar production and consumption are known, and works out how
 much better it could have been.
 
-The result is three sensors:
+The result is four sensors:
 
 * **Utilisation score**, in percent. 100% means the day could not have been
   run any cheaper.
+* **Month score**, in percent: the month so far, as the money saved over the
+  money that could have been saved, summed over the month's days. Each day
+  counts by how much it had to win, so a day with only a few kronor at stake
+  hardly moves it. This is the fairest headline number. Its attributes hold
+  the month's totals.
 * **Savings**, in your currency: how much cheaper the day was than the
   same day with no battery and no control. Negative if it cost more.
 * **Missed savings**, in your currency: how much cheaper the day could have
@@ -98,7 +103,8 @@ attribute says why.
 
 The action `evaluate` scores any day that has ended within the last nine days
 (the time Home Assistant keeps 5-minute statistics) and returns the result.
-Scoring yesterday also updates the sensor.
+Scoring yesterday also updates the sensors; any scored day of the current
+month also counts in the month score, so earlier days can be filled in.
 
 ```yaml
 action: evaluator.evaluate

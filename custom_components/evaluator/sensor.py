@@ -28,6 +28,7 @@ async def async_setup_entry(
     async_add_entities(
         [
             EvaluatorScoreSensor(entry.runtime_data, entry.entry_id),
+            EvaluatorMonthScoreSensor(entry.runtime_data, entry.entry_id),
             EvaluatorSavingsSensor(entry.runtime_data, entry.entry_id, currency),
             EvaluatorMissedSavingsSensor(entry.runtime_data, entry.entry_id, currency),
         ]
@@ -83,6 +84,35 @@ class EvaluatorScoreSensor(EvaluatorSensor):
         """The costs behind the score."""
         result = self._evaluator.result
         return dict(result) if result else None
+
+
+class EvaluatorMonthScoreSensor(EvaluatorSensor):
+    """Share of this month's possible savings that was achieved.
+
+    Days count by how much they had to win, so a day with little at stake
+    hardly moves it.
+    """
+
+    _result_key = "month_score"
+    _attr_translation_key = "month_score"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:calendar-month"
+
+    @property
+    def native_value(self) -> float | None:
+        """The month's score so far."""
+        summary = self._evaluator.month_summary()
+        return summary.get("score") if summary else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The month's totals."""
+        summary = self._evaluator.month_summary()
+        if not summary:
+            return None
+        return {k: v for k, v in summary.items() if k != "score"}
 
 
 class EvaluatorMoneySensor(EvaluatorSensor):

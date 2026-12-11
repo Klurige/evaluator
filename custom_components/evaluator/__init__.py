@@ -32,13 +32,14 @@ from .const import (
     ATTR_DATE,
     CATCH_UP_DELAY,
     DOMAIN,
+    HISTORY_DAYS,
     RUN_HOUR,
     RUN_MINUTE,
     SERVICE_EVALUATE,
     STORAGE_VERSION,
 )
 from .data import EvaluationError, async_build_day
-from .engine import evaluate
+from .engine import TOLERANCE, evaluate
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,6 +57,8 @@ class Evaluator:
         self.hass = hass
         self.entry = entry
         self.result: dict[str, Any] | None = None
+        # Per day: savings achieved, possible and missed, for monthly totals.
+        self.history: dict[str, dict[str, float]] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
@@ -67,9 +70,12 @@ class Evaluator:
         return dict(self.entry.options or self.entry.data)
 
     async def async_load(self) -> None:
-        """Load the last stored result."""
-        stored = await self._store.async_load()
-        self.result = stored.get("result") if stored else None
+        """Load the last stored result and the daily history."""
+        stored = await self._store.async_load() or {}
+        self.result = stored.get("result")
+        self.history = stored.get("history") or {}
+        if self.result:
+            self._add_to_history(self.result)
 
     @callback
     def async_add_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
@@ -118,9 +124,53 @@ class Evaluator:
     async def async_publish(self, result: dict[str, Any]) -> None:
         """Make a result the current one."""
         self.result = result
-        await self._store.async_save({"result": result})
+        await self.async_record(result)
+
+    async def async_record(self, result: dict[str, Any]) -> None:
+        """Keep a day's result for the monthly totals, and tell the sensors."""
+        self._add_to_history(result)
+        await self._store.async_save({"result": self.result, "history": self.history})
         for listener in list(self._listeners):
             listener()
+
+    def _add_to_history(self, result: dict[str, Any]) -> None:
+        if result.get("status") != "ok":
+            return
+        self.history[result["date"]] = {
+            "achieved": result["achieved_savings"],
+            "possible": result["possible_savings"],
+            "missed": result["missed_savings"],
+        }
+        for old in sorted(self.history)[:-HISTORY_DAYS]:
+            del self.history[old]
+
+    def month_summary(self) -> dict[str, Any] | None:
+        """Totals for the month of the latest result.
+
+        The score is the money saved over the money that could have been
+        saved, so each day counts by how much it had to win.
+        """
+        if not self.result:
+            return None
+        month = self.result["date"][:7]
+        days = [v for d, v in self.history.items() if d.startswith(month)]
+        if not days:
+            return {"month": month, "days": 0, "score": None}
+        achieved = sum(d["achieved"] for d in days)
+        possible = sum(d["possible"] for d in days)
+        missed = sum(d["missed"] for d in days)
+        if possible <= TOLERANCE:
+            score = 100.0 if missed <= TOLERANCE else 0.0
+        else:
+            score = max(0.0, min(100.0, achieved / possible * 100))
+        return {
+            "month": month,
+            "days": len(days),
+            "score": round(score, 1),
+            "achieved_savings": round(achieved, 2),
+            "possible_savings": round(possible, 2),
+            "missed_savings": round(missed, 2),
+        }
 
     async def async_catch_up(self, *_: Any) -> None:
         """Evaluate yesterday if that was missed, e.g. after a restart."""
@@ -156,6 +206,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             result = await evaluator.async_evaluate(day)
             if day == yesterday:
                 await evaluator.async_publish(result)
+            else:
+                await evaluator.async_record(result)
             results[entry.title] = result
         return results
 

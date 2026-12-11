@@ -3,6 +3,8 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+import pytest
+
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_time_changed,
@@ -135,3 +137,65 @@ async def test_missing_data_makes_score_unknown(
     state = hass.states.get("sensor.evaluator_utilisation_score")
     assert state.state == "unknown"
     assert state.attributes["reason"] == "no statistics"
+
+
+async def test_month_score_weights_days_by_what_they_had_to_win(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
+    hass = evaluator_hass
+    freezer.move_to("2026-12-11T12:00:00+00:00")
+    entry = await setup(hass)
+    evaluator = entry.runtime_data
+    # A big day: 45 of 50 saved; a small day: 1 of 4 saved.
+    evaluator.history.clear()
+    big = {
+        "date": "2026-12-03",
+        "status": "ok",
+        "achieved_savings": 45.0,
+        "possible_savings": 50.0,
+        "missed_savings": 5.0,
+    }
+    small = {
+        "date": "2026-12-10",
+        "status": "ok",
+        "achieved_savings": 1.0,
+        "possible_savings": 4.0,
+        "missed_savings": 3.0,
+    }
+    last_month = {
+        "date": "2026-11-30",
+        "status": "ok",
+        "achieved_savings": 0.0,
+        "possible_savings": 100.0,
+        "missed_savings": 100.0,
+    }
+    await evaluator.async_record(big)
+    await evaluator.async_record(last_month)
+    await evaluator.async_publish({**small, "score": 25.0})
+    await hass.async_block_till_done()
+    state = hass.states.get("sensor.evaluator_month_score")
+    # (45 + 1) / (50 + 4) = 85.2 %, not the average of 90 % and 25 %.
+    assert float(state.state) == pytest.approx(85.2)
+    assert state.attributes["month"] == "2026-12"
+    assert state.attributes["days"] == 2
+    assert state.attributes["missed_savings"] == pytest.approx(8.0)
+
+
+async def test_history_survives_a_restart(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
+    hass = evaluator_hass
+    freezer.move_to("2026-12-11T12:00:00+00:00")
+    entry = await setup(hass)
+    await entry.runtime_data.async_record(
+        {
+            "date": "2026-12-02",
+            "status": "ok",
+            "achieved_savings": 10.0,
+            "possible_savings": 20.0,
+            "missed_savings": 10.0,
+        }
+    )
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "2026-12-02" in entry.runtime_data.history

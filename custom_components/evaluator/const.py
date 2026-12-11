@@ -43,5 +43,6 @@ MAX_EFFICIENCY: Final = 1.0
 DEFAULT_EFFICIENCY: Final = 0.9
 
 STORAGE_VERSION: Final = 1
+HISTORY_DAYS: Final = 400  # daily results kept for monthly totals
 SERVICE_EVALUATE: Final = "evaluate"
 ATTR_DATE: Final = "date"
