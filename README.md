@@ -90,6 +90,22 @@ actual and evenly-spread cost. If a day cannot be evaluated, for example
 because statistics are missing, the score is unknown and the `reason`
 attribute says why.
 
+### When the grid meter drops out
+
+When a cumulative grid meter comes back after an outage, its first reading
+holds everything used meanwhile, so the outage's total is known; only how it
+was spread is not. The evaluator bridges such a gap, also across midnight:
+the battery, solar and movable loads are metered on their own through it,
+and the rest of the house is taken as steady, sized so that the total
+matches. A house consumption sensor is not trusted during the gap, as it is
+often calculated from the grid meter. The `grid_estimated_hours` attribute
+says how much of the day was bridged. Hours next to an outage are left out
+when measuring the battery's efficiency.
+
+A gap can only be bridged once the meter is back. At 00:10 an outage that
+is still going on leaves the day unscored, but the `evaluate` action can
+score it later.
+
 ## Installation via HACS
 
 1. In HACS, open the menu (⋮) → **Custom repositories**.

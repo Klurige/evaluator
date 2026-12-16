@@ -8,7 +8,12 @@ import pytest
 from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 
-from custom_components.evaluator.data import EvaluationError, async_build_day
+from custom_components.evaluator.data import (
+    EvaluationError,
+    async_build_day,
+    day_bounds,
+    fill_grid_gaps,
+)
 
 DAY = date(2026, 12, 8)
 CONFIG = {
@@ -27,7 +32,13 @@ CONFIG = {
 }
 
 
-def fake_statistics(missing: str | None = None):
+def fake_statistics(missing: str | None = None, gap: tuple[float, float] | None = None):
+    """Steady statistics; with gap, the grid meter is lost from gap[0] to gap[1].
+
+    As in the recorder, the meter's first row after the gap then holds the
+    whole gap, and a house meter derived from it goes wrong meanwhile.
+    """
+
     def statistics(hass, start, end, ids, period, units, types):
         out = {}
         step = {"5minute": 300, "hour": 3600, "day": 86400}[period]
@@ -35,6 +46,7 @@ def fake_statistics(missing: str | None = None):
             if sid == missing:
                 continue
             rows = []
+            owed = 0.0
             t = start.timestamp()
             while t < end.timestamp():
                 if sid == "sensor.soc":
@@ -55,7 +67,15 @@ def fake_statistics(missing: str | None = None):
                             "sensor.imp": 2.0 if hour % 2 else 0.2,
                             "sensor.house": 1.0,
                         }.get(sid, 0.0)
-                    rows.append({"start": t, "change": value})
+                    if gap and period != "day" and gap[0] <= t < gap[1]:
+                        if sid == "sensor.imp":
+                            owed += value
+                            t += step
+                            continue
+                        if sid == "sensor.house":
+                            value = -0.05
+                    rows.append({"start": t, "change": value + owed})
+                    owed = 0.0
                 t += step
             out[sid] = rows
         return out
@@ -178,3 +198,68 @@ async def test_house_use_and_solar(evaluator_hass: HomeAssistant) -> None:
     assert day.battery.round_trip_efficiency == pytest.approx(0.8)
     # Grid 0.3 per slot against 0.24 used by the house.
     assert facts["battery_losses_kwh"] == pytest.approx(0.06 * len(day.buy))
+
+
+def test_fill_grid_gaps_matches_the_meter_total() -> None:
+    # Lost for three readings; the fourth holds all four.
+    imports = [0.1, None, None, None, 0.8, 0.1]
+    exports = [0.0, None, None, None, 0.0, 0.0]
+    charge = [0.0, 0.3, 0.0, 0.0, 0.0, 0.0]
+    discharge = [0.0, 0.0, 0.0, 0.1, 0.0, 0.0]
+    solar = [None] * 6  # not configured
+    filled = fill_grid_gaps(imports, exports, charge, discharge, solar, [])
+    assert filled == {1, 2, 3, 4}
+    assert sum(imports[1:5]) - sum(exports[1:5]) == pytest.approx(0.8)
+    # The house is steady at (0.8 - 0.3 + 0.1) / 4 = 0.15; the battery on top.
+    assert imports[1:5] == pytest.approx([0.45, 0.15, 0.05, 0.15])
+
+
+def test_fill_grid_gaps_leaves_what_it_cannot_bridge() -> None:
+    # Not back yet at the end, and missing from the start.
+    imports = [None, 0.1, 0.1, None, None]
+    zeros = [0.0] * 5
+    assert fill_grid_gaps(imports, list(zeros), zeros, zeros, zeros, []) == set()
+    assert imports == [None, 0.1, 0.1, None, None]
+    # The battery meter is lost too.
+    imports = [0.1, None, 0.3]
+    charge = [0.0, None, 0.0]
+    assert fill_grid_gaps(imports, [0.0] * 3, charge, [0.0] * 3, [0.0] * 3, []) == set()
+
+
+async def test_grid_outage_from_the_day_before_is_bridged(
+    evaluator_hass: HomeAssistant,
+) -> None:
+    hass = evaluator_hass
+    await hass.config.async_set_time_zone("Europe/Stockholm")
+    start, end = day_bounds(DAY)
+    gap = (
+        (start - timedelta(hours=6)).timestamp(),
+        (start + timedelta(hours=6)).timestamp(),
+    )
+    config = {
+        **CONFIG,
+        "house_consumption": "sensor.house",
+        "solar_production": "sensor.solar",
+    }
+    with (
+        patch(
+            "custom_components.evaluator.data.statistics_during_period",
+            fake_statistics(gap=gap),
+        ),
+        patch(
+            "custom_components.evaluator.data.history.state_changes_during_period",
+            fake_history,
+        ),
+    ):
+        day, facts = await async_build_day(hass, config, DAY)
+    # Six hours, plus the reading that holds them.
+    assert facts["grid_estimated_hours"] == pytest.approx(6 + 1 / 12, abs=0.01)
+    # The house beyond the heater and solar is steady through the gap, so the
+    # bridged grid use matches the steady 0.1 per five minutes.
+    assert sum(day.grid_import) == pytest.approx(28.8)
+    assert day.grid_import[0] == pytest.approx(0.3)
+    # The house meter went wrong in the gap; the bridged flows replace it.
+    assert day.house_net[0] == pytest.approx(0.3)
+    assert day.house_net[-1] == pytest.approx(0.24)
+    # The hour holding the whole outage does not count as charging.
+    assert day.battery.round_trip_efficiency == pytest.approx(0.8, abs=0.01)

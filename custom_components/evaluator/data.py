@@ -47,7 +47,10 @@ from .engine import Battery, DayInput
 _LOGGER = logging.getLogger(__name__)
 
 SLOT_SECONDS = SLOT_MINUTES * 60
+STAT_SECONDS = 300  # five-minute statistics
 MIN_COVERAGE = 0.9
+# How far around the day to look for the edges of a grid meter outage.
+GAP_SEARCH = timedelta(days=1)
 
 
 class EvaluationError(Exception):
@@ -85,33 +88,80 @@ async def async_build_day(
     }
     energy_ids.update(movable_ids)
 
-    stats = await _statistics(hass, start, end, energy_ids, "5minute", {"change"})
+    # Look around the day too, so that a grid meter outage crossing midnight
+    # can be bridged: the meter's first value after it holds the whole gap.
+    window_start = start - GAP_SEARCH
+    window_end = min(end + GAP_SEARCH, dt_util.utcnow())
+    window_end = max(window_end, end)
+    stats = await _statistics(
+        hass, window_start, window_end, energy_ids, "5minute", {"change"}
+    )
     soc_stats = (
         await _statistics(hass, start, end, {soc}, "5minute", {"mean"}) if soc else {}
     )
+    count = round((window_end - window_start).total_seconds() / STAT_SECONDS)
+    first = round((start - window_start).total_seconds() / STAT_SECONDS)
+    last = first + slots * SLOT_SECONDS // STAT_SECONDS
 
-    def series(statistic_id: str | None, required: bool = False) -> list[float]:
+    def grid(statistic_id: str | None) -> list[float | None]:
         if not statistic_id:
-            return [0.0] * slots
-        rows = stats.get(statistic_id, [])
-        if len(rows) < slots * 3 * MIN_COVERAGE:
-            if required or rows or statistic_id in movable_ids:
-                raise EvaluationError(
-                    f"Only {len(rows)} of {slots * 3} five-minute statistics for "
-                    f"{statistic_id} on {day.isoformat()}"
-                )
-        return _bucket(rows, start, slots, "change")
+            return [0.0] * count
+        return _five_minute(stats.get(statistic_id, []), window_start, count)
 
-    imports = series(grid_import, required=True)
-    exports = series(grid_export)
-    charges = series(charge)
-    discharges = series(discharge)
-    movable = {entity_id: series(entity_id) for entity_id in movable_ids}
+    imports_5 = grid(grid_import)
+    exports_5 = grid(grid_export)
+    flows_5 = [grid(i) for i in (charge, discharge, config.get(CONF_SOLAR_PRODUCTION))]
+    movable_5 = {entity_id: grid(entity_id) for entity_id in movable_ids}
+    filled = fill_grid_gaps(imports_5, exports_5, *flows_5, list(movable_5.values()))
+
+    def series(
+        values: list[float | None], statistic_id: str, required: bool = False
+    ) -> list[float]:
+        day = values[first:last]
+        present = sum(v is not None for v in day)
+        if present < len(day) * MIN_COVERAGE and (required or present):
+            raise EvaluationError(
+                f"Only {present} of {len(day)} five-minute statistics for "
+                f"{statistic_id} on {day_text}"
+            )
+        return _to_slots(day)
+
+    day_text = day.isoformat()
+    imports = series(imports_5, grid_import, required=True)
+    exports = series(exports_5, grid_export or "")
+    charges = series(flows_5[0], charge or "")
+    discharges = series(flows_5[1], discharge or "")
+    movable = {
+        entity_id: series(values, entity_id, required=True)
+        for entity_id, values in movable_5.items()
+    }
     house_net = None
     if house:
-        house_use = series(house, required=True)
-        solar_production = series(solar)
-        house_net = [u - p for u, p in zip(house_use, solar_production)]
+        house_5 = grid(house)
+        solar_5 = grid(solar)
+        net_5: list[float | None] = []
+        for t in range(count):
+            if t in filled:
+                # The house meter may be derived from the grid meter: use the
+                # bridged grid flows instead.
+                net_5.append(
+                    (imports_5[t] or 0.0)
+                    - (exports_5[t] or 0.0)
+                    + (flows_5[1][t] or 0.0)
+                    - (flows_5[0][t] or 0.0)
+                )
+            elif house_5[t] is None:
+                net_5.append(None)
+            else:
+                net_5.append(house_5[t] - (solar_5[t] or 0.0))
+        present = sum(v is not None for v in net_5[first:last])
+        if present < (last - first) * MIN_COVERAGE:
+            raise EvaluationError(
+                f"Only {present} of {last - first} five-minute statistics for "
+                f"{house} on {day_text}"
+            )
+        house_net = _to_slots(net_5[first:last], allow_negative=True)
+    estimated = sum(1 for t in filled if first <= t < last)
 
     capacity = float(config.get(CONF_BATTERY_CAPACITY) or 0.0) if soc else 0.0
     min_kwh = (
@@ -172,6 +222,8 @@ async def async_build_day(
         "grid_import_kwh": round(sum(imports), 2),
         "grid_export_kwh": round(sum(exports), 2),
     }
+    if estimated:
+        facts["grid_estimated_hours"] = round(estimated * STAT_SECONDS / 3600, 2)
     if house_net is not None:
         metered = sum(imports) - sum(exports) + sum(discharges) - sum(charges)
         facts["house_net_kwh"] = round(sum(house_net), 2)
@@ -229,16 +281,85 @@ def _row_start(row: Mapping[str, Any]) -> float:
     return value / 1000 if value > 1e11 else value
 
 
-def _bucket(
-    rows: list[Mapping[str, Any]], start: datetime, slots: int, key: str
-) -> list[float]:
-    out = [0.0] * slots
+def _five_minute(
+    rows: list[Mapping[str, Any]], start: datetime, count: int
+) -> list[float | None]:
+    """Energy per five minutes from statistics rows; None where none."""
+    out: list[float | None] = [None] * count
     origin = start.timestamp()
     for row in rows:
-        index = int((_row_start(row) - origin) // SLOT_SECONDS)
-        if 0 <= index < slots and row.get(key) is not None:
-            out[index] += max(0.0, float(row[key]))
+        index = int((_row_start(row) - origin) // STAT_SECONDS)
+        if 0 <= index < count and row.get("change") is not None:
+            out[index] = float(row["change"])
     return out
+
+
+def _to_slots(values: list[float | None], allow_negative: bool = False) -> list[float]:
+    """Sum five-minute values into slots, missing ones counting as zero."""
+    per_slot = SLOT_SECONDS // STAT_SECONDS
+    out = []
+    for i in range(0, len(values), per_slot):
+        part = [v or 0.0 for v in values[i : i + per_slot]]
+        if not allow_negative:
+            part = [max(0.0, v) for v in part]
+        out.append(sum(part))
+    return out
+
+
+def fill_grid_gaps(
+    imports: list[float | None],
+    exports: list[float | None],
+    charge: list[float | None],
+    discharge: list[float | None],
+    solar: list[float | None],
+    movable: list[list[float | None]],
+) -> set[int]:
+    """Bridge grid meter outages in place, and return the indexes estimated.
+
+    When a cumulative meter comes back, its first value holds everything
+    since it was lost, so the gap's total is known; only how it was spread
+    is not. The battery, solar and movable loads are metered on their own
+    through the gap, and the rest of the house is taken as steady, sized so
+    that the total matches.
+
+    A gap at the window's edge, or one where the battery or solar meters
+    are missing too, cannot be bridged and stays missing.
+    """
+    count = len(imports)
+    estimated: set[int] = set()
+    # Meters that are configured and have data must cover the gap.
+    meters = [
+        m for m in (charge, discharge, solar, *movable) if any(v is not None for v in m)
+    ]
+    t = 0
+    while t < count:
+        if imports[t] is not None:
+            t += 1
+            continue
+        begin = t
+        while t < count and imports[t] is None:
+            t += 1
+        resume = t
+        if begin == 0 or resume >= count:
+            continue
+        span = range(begin, resume + 1)
+        if any(m[i] is None for m in meters for i in span):
+            continue
+        total = (imports[resume] or 0.0) - (exports[resume] or 0.0)
+        others = [
+            (charge[i] or 0.0)
+            - (discharge[i] or 0.0)
+            - (solar[i] or 0.0)
+            + sum(m[i] or 0.0 for m in movable)
+            for i in span
+        ]
+        house = max(0.0, (total - sum(others)) / len(span))
+        for i, other in zip(span, others):
+            net = house + other
+            imports[i] = max(0.0, net)
+            exports[i] = max(0.0, -net)
+            estimated.add(i)
+    return estimated
 
 
 async def _battery_efficiency(
@@ -291,9 +412,16 @@ async def _grid_round_trip_efficiency(
 
     imports, exports = hourly(grid_import), hourly(grid_export)
     used, produced = hourly(house), hourly(solar)
+    first_hour, last_hour = min(imports, default=0), max(imports, default=0)
     into = out = 0.0
     for hour, house_use in used.items():
-        if hour not in imports:
+        if hour not in imports or house_use < 0:
+            continue
+        # Next to a grid meter outage an hour is partial, or holds the
+        # whole outage at once.
+        if (hour > first_hour and hour - 3600 not in imports) or (
+            hour < last_hour and hour + 3600 not in imports
+        ):
             continue
         battery = (
             imports[hour] - exports.get(hour, 0.0) + produced.get(hour, 0.0) - house_use
