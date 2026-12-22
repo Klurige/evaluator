@@ -6,7 +6,7 @@ to cheap hours. Every night at 00:10 it looks back at the day that just ended,
 when all prices, solar production and consumption are known, and works out how
 much better it could have been.
 
-The result is four sensors:
+The result is four sensors, and two more for the [heating forecast](#heating-forecast):
 
 * **Utilisation score**, in percent. 100% means the day could not have been
   run any cheaper.
@@ -26,6 +26,29 @@ hours and using the energy in expensive ones, which even a simple timer gets
 right. So a score around 80% is what simple control achieves, and the last
 points are the hard ones. On days with little to win, a few kronor move the
 percentage a lot; look at the missed savings then.
+
+## Heating forecast
+
+If you set a heating forecast sensor and the heating's power or energy
+sensor, two more sensors show how well the forecast matched the heating used:
+
+* **Heating forecast accuracy**, in percent, for yesterday: the smaller of
+  forecast and actual energy over the larger. 100% is a perfect forecast; a
+  forecast of half or twice the actual energy gives 50%. Its attributes hold
+  `forecast_kwh`, `actual_kwh`, `error_kwh` (forecast minus actual, so
+  positive means the forecast was too high) and `forecast_made`.
+* **Heating forecast month accuracy**, in percent: the month so far, as one
+  minus the summed misses over the summed energy (the larger of forecast and
+  actual per day). Each day counts by its heating, so mild days hardly move
+  it. Its attributes hold the month's totals, including `error_kwh`, the
+  month's bias.
+
+The forecast is the one that held as the day began: the forecast sensor's
+`energy_tomorrow_kwh` attribute in its last update before midnight, or, if
+there is none, `energy_today_kwh` in its first update after midnight. This
+fits `sensor.energy_advisor_heating_forecast`. The forecast sensor must be
+recorded with its attributes. The actual energy comes from hourly long-term
+statistics: an energy sensor's change, or a power sensor's mean.
 
 ## How the score is calculated
 

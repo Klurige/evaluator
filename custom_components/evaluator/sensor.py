@@ -25,14 +25,19 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensors."""
     currency = hass.config.currency
-    async_add_entities(
-        [
-            EvaluatorScoreSensor(entry.runtime_data, entry.entry_id),
-            EvaluatorMonthScoreSensor(entry.runtime_data, entry.entry_id),
-            EvaluatorSavingsSensor(entry.runtime_data, entry.entry_id, currency),
-            EvaluatorMissedSavingsSensor(entry.runtime_data, entry.entry_id, currency),
+    evaluator = entry.runtime_data
+    entities: list[SensorEntity] = [
+        EvaluatorScoreSensor(evaluator, entry.entry_id),
+        EvaluatorMonthScoreSensor(evaluator, entry.entry_id),
+        EvaluatorSavingsSensor(evaluator, entry.entry_id, currency),
+        EvaluatorMissedSavingsSensor(evaluator, entry.entry_id, currency),
+    ]
+    if evaluator.heating_configured:
+        entities += [
+            EvaluatorHeatingForecastSensor(evaluator, entry.entry_id),
+            EvaluatorHeatingForecastMonthSensor(evaluator, entry.entry_id),
         ]
-    )
+    async_add_entities(entities)
 
 
 class EvaluatorSensor(SensorEntity):
@@ -148,3 +153,66 @@ class EvaluatorMissedSavingsSensor(EvaluatorMoneySensor):
 
     _result_key = "missed_savings"
     _attr_translation_key = "missed_savings"
+
+
+class EvaluatorHeatingForecastSensor(EvaluatorSensor):
+    """How well yesterday's heating forecast matched the heating used.
+
+    The smaller of forecast and actual energy over the larger.
+    """
+
+    _result_key = "heating_forecast_accuracy"
+    _attr_translation_key = "heating_forecast_accuracy"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:home-thermometer"
+
+    def _heating(self) -> dict[str, Any] | None:
+        result = self._evaluator.result
+        return result.get("heating") if result else None
+
+    @property
+    def native_value(self) -> float | None:
+        """The accuracy, or unknown if the day could not be scored."""
+        heating = self._heating()
+        if not heating or heating.get("status") != "ok":
+            return None
+        return heating.get("accuracy")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The forecast and actual energy behind it."""
+        heating = self._heating()
+        if heating is None:
+            return None
+        attributes = {k: v for k, v in heating.items() if k != "accuracy"}
+        return {"date": self._evaluator.result["date"], **attributes}
+
+
+class EvaluatorHeatingForecastMonthSensor(EvaluatorSensor):
+    """How well this month's heating forecasts matched the heating used.
+
+    Days count by their heating energy, so mild days hardly move it.
+    """
+
+    _result_key = "heating_forecast_month_accuracy"
+    _attr_translation_key = "heating_forecast_month_accuracy"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:calendar-month"
+
+    @property
+    def native_value(self) -> float | None:
+        """The month's accuracy so far."""
+        summary = self._evaluator.heating_month_summary()
+        return summary.get("accuracy") if summary else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """The month's totals."""
+        summary = self._evaluator.heating_month_summary()
+        if not summary:
+            return None
+        return {k: v for k, v in summary.items() if k != "accuracy"}

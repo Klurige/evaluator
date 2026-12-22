@@ -199,3 +199,66 @@ async def test_history_survives_a_restart(
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert "2026-12-02" in entry.runtime_data.history
+
+
+async def test_heating_forecast_sensors(evaluator_hass: HomeAssistant, freezer) -> None:
+    hass = evaluator_hass
+    freezer.move_to("2026-12-11T12:00:00+00:00")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Evaluator",
+        unique_id=DOMAIN,
+        data={
+            "grid_import": "sensor.imp",
+            "price_sensor": "sensor.price",
+            "heating_forecast": "sensor.heating_forecast",
+            "heating_use": "sensor.heating_power",
+        },
+    )
+    entry.add_to_hass(hass)
+    heating = {
+        "status": "ok",
+        "accuracy": 80.0,
+        "forecast_kwh": 16.0,
+        "actual_kwh": 20.0,
+        "error_kwh": -4.0,
+        "forecast_made": "2026-12-09T23:45:05+01:00",
+    }
+    with (
+        patch("custom_components.evaluator.async_build_day", side_effect=simple_day),
+        patch(
+            "custom_components.evaluator.async_heating_day", return_value=dict(heating)
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    evaluator = entry.runtime_data
+    await evaluator.async_record(
+        {
+            "date": "2026-12-03",
+            "status": "error",
+            "reason": "no prices",
+            "heating": {**heating, "forecast_kwh": 50.0, "actual_kwh": 40.0},
+        }
+    )
+    await hass.async_block_till_done()
+
+    day = hass.states.get("sensor.evaluator_heating_forecast_accuracy")
+    assert day.state == "80.0"
+    assert day.attributes["date"] == "2026-12-10"
+    assert day.attributes["error_kwh"] == -4.0
+    month = hass.states.get("sensor.evaluator_heating_forecast_month_accuracy")
+    # A day counts for the heating even when its cost could not be scored.
+    # 1 - (4 + 10) / (20 + 50)
+    assert float(month.state) == pytest.approx(80.0)
+    assert month.attributes["days"] == 2
+    assert month.attributes["error_kwh"] == pytest.approx(6.0)
+
+
+async def test_no_heating_sensors_unless_configured(
+    evaluator_hass: HomeAssistant, freezer
+) -> None:
+    hass = evaluator_hass
+    freezer.move_to("2026-12-11T12:00:00+00:00")
+    await setup(hass)
+    assert hass.states.get("sensor.evaluator_heating_forecast_accuracy") is None

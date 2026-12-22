@@ -1,5 +1,6 @@
 """Constants for the Evaluator integration."""
 
+from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "evaluator"
@@ -20,6 +21,8 @@ CONF_EXPORT_PRICE_ATTRIBUTE: Final = "export_price_attribute"
 CONF_MOVABLE_LOADS: Final = "movable_loads"
 CONF_HOUSE_CONSUMPTION: Final = "house_consumption"
 CONF_SOLAR_PRODUCTION: Final = "solar_production"
+CONF_HEATING_FORECAST: Final = "heating_forecast"
+CONF_HEATING_USE: Final = "heating_use"
 
 DEFAULT_EXPORT_PRICE_ATTRIBUTE: Final = "credit"
 DEFAULT_BATTERY_MIN_SOC: Final = 5.0
@@ -29,6 +32,14 @@ DEFAULT_BATTERY_MIN_SOC: Final = 5.0
 PRICE_RATES_ATTRIBUTE: Final = "rates"
 PRICE_RATES_FROM: Final = "from"
 PRICE_RATES_COST: Final = "cost"
+
+# The heating forecast sensor's attributes with the forecast energy in kWh
+# for today and tomorrow.
+HEATING_ENERGY_TODAY: Final = "energy_today_kwh"
+HEATING_ENERGY_TOMORROW: Final = "energy_tomorrow_kwh"
+# Where to look for the forecast that held as a day began.
+HEATING_FORECAST_BEFORE: Final = timedelta(hours=6)
+HEATING_FORECAST_AFTER: Final = timedelta(hours=1)
 
 RUN_HOUR: Final = 0
 RUN_MINUTE: Final = 10

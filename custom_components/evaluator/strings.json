@@ -19,7 +19,9 @@
           "battery_max_charge": "Battery maximum charge power",
           "battery_max_discharge": "Battery maximum discharge power",
           "battery_wear_cost": "Battery wear cost",
-          "movable_loads": "Movable loads"
+          "movable_loads": "Movable loads",
+          "heating_forecast": "Heating forecast",
+          "heating_use": "Heating power or energy"
         },
         "data_description": {
           "grid_import": "Total energy imported from the grid.",
@@ -32,12 +34,15 @@
           "movable_loads": "Energy meters of loads that may run at another time, such as a water heater. In the comparison without control they are spread evenly over the day. The best possible day may run them earlier, or at most 3 hours later, than they actually ran.",
           "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
           "solar_production": "Total solar energy produced. Used together with house consumption.",
-          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free."
+          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free.",
+          "heating_forecast": "Optional. A forecast sensor with the attributes energy_today_kwh and energy_tomorrow_kwh, such as Energy Advisor's heating forecast. Its forecast for a day, as the day began, is compared with the heating used.",
+          "heating_use": "The heating's power or energy sensor, the one the forecast is about. Needs long-term statistics."
         }
       }
     },
     "error": {
-      "battery_incomplete": "Fill in all battery fields, or leave all of them empty."
+      "battery_incomplete": "Fill in all battery fields, or leave all of them empty.",
+      "heating_incomplete": "Fill in both heating fields, or leave both empty."
     },
     "abort": {
       "already_configured": "Evaluator is already set up."
@@ -62,7 +67,9 @@
           "battery_max_charge": "Battery maximum charge power",
           "battery_max_discharge": "Battery maximum discharge power",
           "battery_wear_cost": "Battery wear cost",
-          "movable_loads": "Movable loads"
+          "movable_loads": "Movable loads",
+          "heating_forecast": "Heating forecast",
+          "heating_use": "Heating power or energy"
         },
         "data_description": {
           "price_sensor": "Its state is the import price per kWh including all fees and taxes.",
@@ -70,12 +77,15 @@
           "movable_loads": "Energy meters of loads that may run at any time of day, such as a water heater.",
           "house_consumption": "Optional. Total energy used by the house, including movable loads. With it, the comparison without a battery does not pay for the battery's losses.",
           "solar_production": "Total solar energy produced. Used together with house consumption.",
-          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free."
+          "battery_wear_cost": "Wear per kWh taken out of the battery, in your currency: roughly its price divided by the energy it delivers over its life. A charge and discharge cycle then only counts as worth doing when the price difference also covers the wear. 0 means wear is free.",
+          "heating_forecast": "Optional. A forecast sensor with the attributes energy_today_kwh and energy_tomorrow_kwh, such as Energy Advisor's heating forecast. Its forecast for a day, as the day began, is compared with the heating used.",
+          "heating_use": "The heating's power or energy sensor, the one the forecast is about. Needs long-term statistics."
         }
       }
     },
     "error": {
-      "battery_incomplete": "Fill in all battery fields, or leave all of them empty."
+      "battery_incomplete": "Fill in all battery fields, or leave all of them empty.",
+      "heating_incomplete": "Fill in both heating fields, or leave both empty."
     }
   },
   "entity": {
@@ -91,6 +101,12 @@
       },
       "missed_savings": {
         "name": "Missed savings"
+      },
+      "heating_forecast_accuracy": {
+        "name": "Heating forecast accuracy"
+      },
+      "heating_forecast_month_accuracy": {
+        "name": "Heating forecast month accuracy"
       }
     }
   },

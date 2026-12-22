@@ -30,6 +30,8 @@ from .const import (
     CONF_EXPORT_PRICE_ATTRIBUTE,
     CONF_GRID_EXPORT,
     CONF_GRID_IMPORT,
+    CONF_HEATING_FORECAST,
+    CONF_HEATING_USE,
     CONF_HOUSE_CONSUMPTION,
     CONF_MOVABLE_LOADS,
     CONF_PRICE_SENSOR,
@@ -53,6 +55,12 @@ BATTERY_SENSOR = selector.EntitySelector(
     )
 )
 ANY_SENSOR = selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor"))
+HEATING_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain="sensor",
+        device_class=[SensorDeviceClass.ENERGY, SensorDeviceClass.POWER],
+    )
+)
 MOVABLE_SENSORS = selector.EntitySelector(
     selector.EntitySelectorConfig(
         domain="sensor", device_class=SensorDeviceClass.ENERGY, multiple=True
@@ -115,6 +123,8 @@ def build_schema(defaults: Mapping[str, Any], currency: str) -> vol.Schema:
             vol.Optional(
                 CONF_MOVABLE_LOADS, default=list(defaults.get(CONF_MOVABLE_LOADS, []))
             ): MOVABLE_SENSORS,
+            _optional(CONF_HEATING_FORECAST, defaults): ANY_SENSOR,
+            _optional(CONF_HEATING_USE, defaults): HEATING_SENSOR,
         }
     )
 
@@ -130,6 +140,12 @@ def validate(user_input: Mapping[str, Any]) -> dict[str, str]:
         for key in (CONF_BATTERY_MAX_CHARGE, CONF_BATTERY_MAX_DISCHARGE):
             if not user_input.get(key):
                 errors[key] = "battery_incomplete"
+    if bool(user_input.get(CONF_HEATING_FORECAST)) != bool(
+        user_input.get(CONF_HEATING_USE)
+    ):
+        for key in (CONF_HEATING_FORECAST, CONF_HEATING_USE):
+            if not user_input.get(key):
+                errors[key] = "heating_incomplete"
     return errors
 
 

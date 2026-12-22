@@ -31,6 +31,8 @@ from homeassistant.util import dt as dt_util
 from .const import (
     ATTR_DATE,
     CATCH_UP_DELAY,
+    CONF_HEATING_FORECAST,
+    CONF_HEATING_USE,
     DOMAIN,
     HISTORY_DAYS,
     RUN_HOUR,
@@ -40,6 +42,7 @@ from .const import (
 )
 from .data import EvaluationError, async_build_day
 from .engine import TOLERANCE, evaluate
+from .heating import async_heating_day, month_heating_accuracy
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -59,10 +62,18 @@ class Evaluator:
         self.result: dict[str, Any] | None = None
         # Per day: savings achieved, possible and missed, for monthly totals.
         self.history: dict[str, dict[str, float]] = {}
+        # Per day: forecast and actual heating energy.
+        self.heating_history: dict[str, dict[str, float]] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._listeners: list[Callable[[], None]] = []
+
+    @property
+    def heating_configured(self) -> bool:
+        """Whether a heating forecast and the heating's meter are set."""
+        config = self.config
+        return bool(config.get(CONF_HEATING_FORECAST) and config.get(CONF_HEATING_USE))
 
     @property
     def config(self) -> dict[str, Any]:
@@ -74,6 +85,7 @@ class Evaluator:
         stored = await self._store.async_load() or {}
         self.result = stored.get("result")
         self.history = stored.get("history") or {}
+        self.heating_history = stored.get("heating_history") or {}
         if self.result:
             self._add_to_history(self.result)
 
@@ -85,6 +97,26 @@ class Evaluator:
 
     async def async_evaluate(self, day: date) -> dict[str, Any]:
         """Evaluate a local calendar day and return the result."""
+        result = await self._async_evaluate_use(day)
+        if self.heating_configured:
+            result["heating"] = await self._async_evaluate_heating(day)
+        return result
+
+    async def _async_evaluate_heating(self, day: date) -> dict[str, Any]:
+        """How well the heating forecast matched the day's heating."""
+        try:
+            return await async_heating_day(
+                self.hass,
+                self.config[CONF_HEATING_FORECAST],
+                self.config[CONF_HEATING_USE],
+                day,
+            )
+        except EvaluationError as err:
+            _LOGGER.warning("Cannot score the heating forecast for %s: %s", day, err)
+            return {"status": "error", "reason": str(err)}
+
+    async def _async_evaluate_use(self, day: date) -> dict[str, Any]:
+        """Score how well the energy system was used on a day."""
         try:
             day_input, facts = await async_build_day(self.hass, self.config, day)
             outcome = await self.hass.async_add_executor_job(evaluate, day_input)
@@ -129,11 +161,25 @@ class Evaluator:
     async def async_record(self, result: dict[str, Any]) -> None:
         """Keep a day's result for the monthly totals, and tell the sensors."""
         self._add_to_history(result)
-        await self._store.async_save({"result": self.result, "history": self.history})
+        await self._store.async_save(
+            {
+                "result": self.result,
+                "history": self.history,
+                "heating_history": self.heating_history,
+            }
+        )
         for listener in list(self._listeners):
             listener()
 
     def _add_to_history(self, result: dict[str, Any]) -> None:
+        heating = result.get("heating") or {}
+        if heating.get("status") == "ok":
+            self.heating_history[result["date"]] = {
+                "forecast": heating["forecast_kwh"],
+                "actual": heating["actual_kwh"],
+            }
+            for old in sorted(self.heating_history)[:-HISTORY_DAYS]:
+                del self.heating_history[old]
         if result.get("status") != "ok":
             return
         self.history[result["date"]] = {
@@ -170,6 +216,27 @@ class Evaluator:
             "achieved_savings": round(achieved, 2),
             "possible_savings": round(possible, 2),
             "missed_savings": round(missed, 2),
+        }
+
+    def heating_month_summary(self) -> dict[str, Any] | None:
+        """Heating forecast totals for the month of the latest result."""
+        if not self.result:
+            return None
+        month = self.result["date"][:7]
+        days = [v for d, v in self.heating_history.items() if d.startswith(month)]
+        accuracy = month_heating_accuracy(days)
+        if accuracy is None:
+            return {"month": month, "days": 0, "accuracy": None}
+        forecast = sum(d["forecast"] for d in days)
+        actual = sum(d["actual"] for d in days)
+        return {
+            "month": month,
+            "days": len(days),
+            "accuracy": round(accuracy, 1),
+            "forecast_kwh": round(forecast, 2),
+            "actual_kwh": round(actual, 2),
+            "error_kwh": round(forecast - actual, 2),
+            "missed_kwh": round(sum(abs(d["forecast"] - d["actual"]) for d in days), 2),
         }
 
     async def async_catch_up(self, *_: Any) -> None:
